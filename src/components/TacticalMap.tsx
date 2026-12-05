@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Crosshair, Loader2, Minus, Plus } from 'lucide-react';
+import { Crosshair, Loader2, Maximize2, Minimize2, Minus, Plus } from 'lucide-react';
 import {
   getOrganizationRouteColor,
   hasFiniteGeoCoords as isValidCoordinates,
@@ -29,6 +29,8 @@ interface TacticalMapProps {
   routeError?: string | null;
   onPickCoordinates?: (lon: number, lat: number) => void;
   pickedCoords?: { lon: number; lat: number } | null;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 const ISLAMABAD_CENTER: [number, number] = [33.696, 73.058];
@@ -57,6 +59,8 @@ export function TacticalMap({
   routeError = null,
   onPickCoordinates,
   pickedCoords = null,
+  isFullscreen = false,
+  onToggleFullscreen,
 }: TacticalMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -298,10 +302,17 @@ export function TacticalMap({
 
       const color = getOrganizationRouteColor(d.organizationID);
       const latLngs: [number, number][] = route.geometry.map(([lon, lat]) => [lat, lon]);
+
+      L.polyline(latLngs, {
+        color: '#0D1726',
+        weight: 6,
+        opacity: 0.65,
+      }).addTo(group);
+
       const line = L.polyline(latLngs, {
         color,
         weight: 4,
-        opacity: 0.92,
+        opacity: 0.94,
       });
       line.bindTooltip(
         `${escapeHtml(d.organizationName)} · ${escapeHtml(d.unitID)} (${escapeHtml(d.dispatchID)}) · ${d.estimatedMinutes.toFixed(1)} min · ${d.distanceKm.toFixed(2)} km`,
@@ -317,11 +328,11 @@ export function TacticalMap({
         const color = getOrganizationRouteColor(preview.organizationID);
         const latLngs: [number, number][] = preview.route.geometry.map(([lon, lat]) => [lat, lon]);
 
-        // Outer halo for visual separation on overlapping road segments
+        // Outer dark casing for clear separation on overlapping segments
         L.polyline(latLngs, {
-          color: '#090e19',
+          color: '#0D1726',
           weight: 7,
-          opacity: 0.65,
+          opacity: 0.72,
         }).addTo(group);
 
         const previewLine = L.polyline(latLngs, {
@@ -350,10 +361,10 @@ export function TacticalMap({
         : activeDispatch
         ? orgColor
         : unit.status === 'Available'
-        ? '#4edea3'
+        ? '#299D78'
         : unit.status === 'Dispatched' || unit.status === 'Responding'
-        ? '#4d8eff'
-        : '#8c909f';
+        ? '#D97745'
+        : '#64748B';
 
       const etaText = preview
         ? ` · ${preview.route.estimatedMinutes.toFixed(1)}m`
@@ -371,17 +382,17 @@ export function TacticalMap({
         html: `
           <div style="display:flex;align-items:center;gap:4px;pointer-events:auto;">
             <span style="
-              width:12px;height:12px;border-radius:9999px;
+              width:11px;height:11px;border-radius:9999px;
               background:${dotColor};
-              border:2px solid #090e19;
-              box-shadow:${isHighlighted ? `0 0 0 3px ${orgColor}55` : '0 1px 4px rgba(0,0,0,0.6)'};
+              border:2px solid #0D1726;
+              box-shadow:0 1px 3px rgba(0,0,0,0.6);
               flex-shrink:0;
             "></span>
             <span style="
-              background:rgba(9,14,25,0.92);
-              border:1px solid ${isHighlighted ? orgColor : '#424754'};
-              color:#dee2f2;
-              font-family:'IBM Plex Sans',monospace;
+              background:rgba(13,23,38,0.94);
+              border:1px solid ${isHighlighted ? orgColor : '#334155'};
+              color:#F1F5F9;
+              font-family:'IBM Plex Mono',monospace;
               font-size:10px;
               font-weight:600;
               line-height:1;
@@ -414,10 +425,10 @@ export function TacticalMap({
       const isSelected = selectedIncident?.id === inc.id;
       const fill =
         inc.priority === 'Critical' || inc.priority === 'High'
-          ? '#ffb4ad'
+          ? '#D65353'
           : inc.status === 'Resolved'
-          ? '#4edea3'
-          : '#4d8eff';
+          ? '#299D78'
+          : '#D97745';
 
       const icon = L.divIcon({
         className: 'r360-div-icon',
@@ -429,21 +440,21 @@ export function TacticalMap({
               position:relative;display:flex;align-items:center;justify-content:center;
               width:24px;height:24px;
               border-radius:9999px;
-              background:${isSelected ? 'rgba(255,180,173,0.2)' : 'transparent'};
+              background:${isSelected ? 'rgba(214,83,83,0.22)' : 'transparent'};
               border:${isSelected ? `1.5px solid ${fill}` : 'none'};
             ">
               <svg width="16" height="16" viewBox="0 0 16 16">
-                <polygon points="8,1 15,14 1,14" fill="${fill}" stroke="#090e19" stroke-width="1.5" />
+                <polygon points="8,1 15,14 1,14" fill="${fill}" stroke="#0D1726" stroke-width="1.5" />
               </svg>
             </div>
             <span style="
               margin-top:1px;
-              background:rgba(9,14,25,0.92);
-              border:1px solid ${isSelected ? fill : '#424754'};
-              color:#dee2f2;
-              font-family:'IBM Plex Sans',monospace;
+              background:rgba(13,23,38,0.95);
+              border:1px solid ${isSelected ? fill : '#334155'};
+              color:#F1F5F9;
+              font-family:'IBM Plex Mono',monospace;
               font-size:10px;
-              font-weight:700;
+              font-weight:600;
               line-height:1;
               padding:2px 5px;
               border-radius:3px;
@@ -476,11 +487,11 @@ export function TacticalMap({
         html: `
           <div style="
             width:18px;height:18px;border-radius:9999px;
-            background:rgba(77,142,255,0.28);
-            border:2px solid #4d8eff;
+            background:rgba(217,119,69,0.28);
+            border:2px solid #D97745;
             display:flex;align-items:center;justify-content:center;
           ">
-            <span style="width:6px;height:6px;border-radius:9999px;background:#dee2f2;"></span>
+            <span style="width:6px;height:6px;border-radius:9999px;background:#F1F5F9;"></span>
           </div>
         `,
       });
@@ -509,27 +520,60 @@ export function TacticalMap({
     [previewRoutes]
   );
 
-  // Refit map when incident, preview routes, or committed routes change
-  const boundsContextKey = `${compact ? 'c' : 'f'}:${selectedIncident?.id ?? ''}:${incidents.length}:${previewRoutesKey}:${Object.keys(committedGeometries).length}`;
+  // Refit map when incident, preview routes, committed routes, or fullscreen state changes
+  const boundsContextKey = `${compact ? 'c' : 'f'}:${isFullscreen ? 'fs' : 'nl'}:${selectedIncident?.id ?? ''}:${incidents.length}:${previewRoutesKey}:${Object.keys(committedGeometries).length}`;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    fitMapToContext(map);
+    const rafId = requestAnimationFrame(() => {
+      map.invalidateSize({ animate: false });
+      fitMapToContext(map);
+    });
+    const timerId = window.setTimeout(() => {
+      if (mapRef.current === map) {
+        map.invalidateSize({ animate: false });
+        fitMapToContext(map);
+      }
+    }, 120);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+    };
   }, [boundsContextKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!isFullscreen || !onToggleFullscreen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onToggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullscreen, onToggleFullscreen]);
 
   const activeRouteCount = previewRoutes.length + Object.keys(committedGeometries).length;
 
   return (
     <div
-      className="w-full bg-[#090e19] border border-[#424754] rounded overflow-hidden select-none flex flex-col"
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[900] w-full h-full bg-[#0D1726] select-none flex flex-col'
+          : 'w-full bg-[#0D1726] border border-[#334155] rounded overflow-hidden select-none flex flex-col'
+      }
       data-testid="tactical-map"
+      data-fullscreen={isFullscreen ? 'true' : 'false'}
       data-tiles-loaded={tilesLoadedCount}
       data-preview-routes={previewRoutes.length}
     >
-      <div className={`relative isolate w-full ${heightClass} overflow-hidden`}>
-        {/* Top-left coordinate, live map label & route calculation status */}
-        <div className="absolute top-2.5 left-2.5 right-12 z-[500] flex flex-wrap items-center gap-2 pointer-events-none">
-          <span className="px-2 py-1 rounded bg-[#171b27]/95 border border-[#424754] text-[11px] font-medium text-[#c2c6d6] tabular-telemetry">
+      <div
+        className={`relative isolate w-full overflow-hidden ${
+          isFullscreen ? 'flex-1 min-h-0' : heightClass
+        }`}
+      >
+        {/* Top-left coordinate & route calculation overlay */}
+        <div className="absolute top-2.5 left-2.5 right-14 xl:right-12 z-[500] flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-none">
+          <span className="px-2 py-1 rounded bg-[#1C2B40]/95 border border-[#334155] text-[11px] font-medium text-[#F1F5F9] tabular-telemetry">
             {pickedCoords && isValidCoordinates(pickedCoords.lon, pickedCoords.lat)
               ? `${pickedCoords.lat.toFixed(4)}° N, ${pickedCoords.lon.toFixed(4)}° E`
               : selectedIncident &&
@@ -538,54 +582,66 @@ export function TacticalMap({
               : '33.6844° N, 73.0479° E'}
           </span>
           {!compact && (
-            <span className="px-2 py-1 rounded bg-[#171b27]/95 border border-[#424754] text-[11px] font-medium text-[#adc6ff]">
-              ISLAMABAD · LIVE STREET MAP{activeRouteCount > 0 ? ` · ${activeRouteCount} ROUTES` : ''}
+            <span className="hidden xs:inline-block px-2 py-1 rounded bg-[#1C2B40]/95 border border-[#334155] text-[11px] font-medium text-[#A7B4C5] tabular-telemetry">
+              Islamabad Sector Map{activeRouteCount > 0 ? ` · ${activeRouteCount} Active Route${activeRouteCount === 1 ? '' : 's'}` : ''}
             </span>
           )}
           {isCalculatingRoutes && (
-            <span className="px-2.5 py-1 rounded bg-[#171b27]/95 border border-[#4d8eff] text-[11px] font-semibold text-[#adc6ff] flex items-center gap-1.5">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              <span>Calculating fastest Mapbox routes...</span>
+            <span className="px-2.5 py-1 rounded bg-[#1C2B40]/95 border border-[#D97745] text-[11px] font-medium text-[#F1F5F9] flex items-center gap-1.5">
+              <Loader2 className="w-3 h-3 animate-spin text-[#D97745]" strokeWidth={1.75} />
+              <span>Calculating Mapbox routes...</span>
             </span>
           )}
           {routeError && !isCalculatingRoutes && (
-            <span className="px-2.5 py-1 rounded bg-[#a40217]/90 border border-[#ffb4ad]/60 text-[11px] font-semibold text-[#dee2f2]">
+            <span className="px-2.5 py-1 rounded bg-[#D65353]/90 border border-[#D65353] text-[11px] font-medium text-[#F1F5F9]">
               {routeError}
             </span>
           )}
         </div>
 
-        {/* Top-right zoom controls */}
-        {!compact && (
-          <div className="absolute top-2.5 right-2.5 z-[500] flex flex-col gap-1">
+        {/* Top-right zoom & fullscreen controls (44x44px touch targets on mobile/tablet) */}
+        <div className="absolute top-2.5 right-2.5 z-[500] flex flex-col gap-1.5 xl:gap-1">
+          {onToggleFullscreen && (
             <button
               type="button"
-              aria-label="Zoom in map"
-              onClick={() => mapRef.current?.zoomIn()}
-              className="w-7 h-7 flex items-center justify-center rounded bg-[#171b27] border border-[#424754] text-[#dee2f2] hover:bg-[#252a36] transition-colors shadow"
+              aria-label={isFullscreen ? 'Exit full screen map' : 'Expand map to full screen'}
+              onClick={onToggleFullscreen}
+              className="w-11 h-11 xl:w-7 xl:h-7 flex items-center justify-center rounded bg-[#1C2B40] border border-[#D97745]/70 text-[#F1F5F9] hover:bg-[#26374D] transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" />
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4 xl:w-3.5 xl:h-3.5 text-[#D97745]" strokeWidth={1.75} />
+              ) : (
+                <Maximize2 className="w-4 h-4 xl:w-3.5 xl:h-3.5 text-[#D97745]" strokeWidth={1.75} />
+              )}
             </button>
-            <button
-              type="button"
-              aria-label="Zoom out map"
-              onClick={() => mapRef.current?.zoomOut()}
-              className="w-7 h-7 flex items-center justify-center rounded bg-[#171b27] border border-[#424754] text-[#dee2f2] hover:bg-[#252a36] transition-colors shadow"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Reset map view"
-              onClick={() => {
-                if (mapRef.current) fitMapToContext(mapRef.current);
-              }}
-              className="w-7 h-7 flex items-center justify-center rounded bg-[#171b27] border border-[#424754] text-[#dee2f2] hover:bg-[#252a36] transition-colors shadow"
-            >
-              <Crosshair className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            aria-label="Zoom in map"
+            onClick={() => mapRef.current?.zoomIn()}
+            className="w-11 h-11 xl:w-7 xl:h-7 flex items-center justify-center rounded bg-[#1C2B40] border border-[#334155] text-[#F1F5F9] hover:bg-[#26374D] transition-colors"
+          >
+            <Plus className="w-4 h-4 xl:w-3.5 xl:h-3.5" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            aria-label="Zoom out map"
+            onClick={() => mapRef.current?.zoomOut()}
+            className="w-11 h-11 xl:w-7 xl:h-7 flex items-center justify-center rounded bg-[#1C2B40] border border-[#334155] text-[#F1F5F9] hover:bg-[#26374D] transition-colors"
+          >
+            <Minus className="w-4 h-4 xl:w-3.5 xl:h-3.5" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            aria-label="Reset map view"
+            onClick={() => {
+              if (mapRef.current) fitMapToContext(mapRef.current);
+            }}
+            className="w-11 h-11 xl:w-7 xl:h-7 flex items-center justify-center rounded bg-[#1C2B40] border border-[#334155] text-[#F1F5F9] hover:bg-[#26374D] transition-colors"
+          >
+            <Crosshair className="w-4 h-4 xl:w-3.5 xl:h-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
 
         {/* Real interactive Leaflet street map */}
         <div
@@ -597,19 +653,27 @@ export function TacticalMap({
 
       {/* Docked Selected Incident & Legend strips */}
       {!compact && (
-        <div className="border-t border-[#424754] bg-[#141925] px-3 py-2 flex flex-wrap items-center justify-between gap-3">
+        <div className="border-t border-[#334155] bg-[#1C2B40] px-3 py-2 flex flex-wrap items-center justify-between gap-3">
           {selectedIncident ? (
             <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-              <span className="text-xs font-semibold text-[#adc6ff] tabular-telemetry">
+              <span className="text-xs font-semibold text-[#F1F5F9] tabular-telemetry">
                 {selectedIncident.id}
               </span>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#ffb4ad]">
+              <span
+                className={`text-[11px] font-medium uppercase tracking-wide ${
+                  selectedIncident.priority === 'Critical'
+                    ? 'text-[#F5B8B8]'
+                    : selectedIncident.priority === 'High'
+                    ? 'text-[#F2BA9C]'
+                    : 'text-[#A7B4C5]'
+                }`}
+              >
                 {selectedIncident.priority} · {selectedIncident.status}
               </span>
-              <span className="text-xs text-[#dee2f2] truncate">
+              <span className="text-xs text-[#F1F5F9] truncate">
                 {selectedIncident.type} · {selectedIncident.location}
               </span>
-              <span className="text-[11px] text-[#c2c6d6]">
+              <span className="text-[11px] text-[#A7B4C5] tabular-telemetry">
                 {activeDispatchesForSelected.length > 0
                   ? `Dispatched: ${activeDispatchesForSelected.map((d) => d.unitID).join(', ')}`
                   : previewRoutes.length > 0
@@ -618,16 +682,16 @@ export function TacticalMap({
               </span>
             </div>
           ) : (
-            <span className="text-xs text-[#c2c6d6]">Select a marker on the map</span>
+            <span className="text-xs text-[#A7B4C5]">Select an incident marker on the map</span>
           )}
 
           {selectedIncident && (onDetailsClick || onDispatchClick) && (
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0 w-full sm:w-auto">
               {onDetailsClick && (
                 <button
                   type="button"
                   onClick={() => onDetailsClick(selectedIncident.id)}
-                  className="text-xs font-semibold text-[#adc6ff] hover:text-[#dee2f2]"
+                  className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none px-3 py-1.5 sm:p-0 rounded sm:rounded-none bg-[#26374D] sm:bg-transparent border sm:border-0 border-[#334155] text-xs font-medium text-[#A7B4C5] hover:text-[#F1F5F9] transition-colors"
                 >
                   Open Details
                 </button>
@@ -636,7 +700,7 @@ export function TacticalMap({
                 <button
                   type="button"
                   onClick={() => onDispatchClick(selectedIncident.id)}
-                  className="text-xs font-semibold text-[#4edea3] hover:text-[#dee2f2]"
+                  className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none px-3 py-1.5 sm:p-0 rounded sm:rounded-none bg-[#D97745] sm:bg-transparent text-xs font-semibold text-[#0D1726] sm:text-[#D97745] sm:hover:text-[#F2BA9C] transition-colors"
                 >
                   Open in Dispatch
                 </button>
@@ -647,15 +711,15 @@ export function TacticalMap({
       )}
 
       {/* Organization route color legend */}
-      <div className="border-t border-[#252a36] bg-[#090e19] px-3 py-1.5 flex flex-wrap items-center gap-4 text-[11px] text-[#c2c6d6]">
+      <div className="border-t border-[#334155] bg-[#0D1726] px-3 py-1.5 flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-[11px] text-[#A7B4C5]">
         {Object.entries(ORGANIZATION_ROUTE_COLORS).map(([orgId, info]) => (
           <span key={orgId} className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-1 rounded-sm" style={{ backgroundColor: info.color }} />
-            <span>{info.shortLabel} Route</span>
+            <span className="w-3 h-1 rounded-xs shrink-0" style={{ backgroundColor: info.color }} />
+            <span>{info.shortLabel}</span>
           </span>
         ))}
-        <span className="inline-flex items-center gap-1.5 ml-auto text-[10px] text-[#8c909f]">
-          Station Coordinates: Demo Data · Routes: Live Mapbox Traffic
+        <span className="sm:ml-auto text-[10px] text-[#A7B4C5]/80">
+          Station Coords: Seed Data · Routes: Mapbox Driving-Traffic
         </span>
       </div>
     </div>

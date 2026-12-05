@@ -213,6 +213,29 @@ async function startServer() {
 
   const app = express();
   app.use(express.json({ limit: '2mb' }));
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      const parseErr = err as { type?: string; status?: number; body?: unknown };
+      if (
+        (err instanceof SyntaxError &&
+          (parseErr.status === 400 ||
+            parseErr.type === 'entity.parse.failed' ||
+            'body' in parseErr)) ||
+        parseErr?.type === 'entity.parse.failed'
+      ) {
+        return res.status(400).json({ error: 'Malformed JSON request body.' });
+      }
+      if (parseErr?.type === 'entity.too.large') {
+        return res.status(413).json({ error: 'JSON request body exceeds maximum size limit.' });
+      }
+      return next(err);
+    }
+  );
 
   app.get('/api/state', async (_req, res) => {
     try {
@@ -764,6 +787,26 @@ async function startServer() {
       return res.json(result);
     }
   });
+
+  app.use(
+    '/api',
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      const status =
+        typeof (err as { status?: unknown })?.status === 'number' &&
+        (err as { status: number }).status >= 400 &&
+        (err as { status: number }).status < 600
+          ? (err as { status: number }).status
+          : 500;
+      return res.status(status).json({
+        error: status === 400 ? 'Invalid request.' : 'Internal server error.',
+      });
+    }
+  );
 
   if (!IS_PROD) {
     const vite = await createViteServer({

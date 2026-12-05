@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AlertCircle } from 'lucide-react';
 import {
   createIncident,
   executeDispatch,
@@ -37,6 +38,7 @@ export function App() {
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [autoDispatchPromptId, setAutoDispatchPromptId] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const loadState = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -61,6 +63,10 @@ export function App() {
   useEffect(() => {
     loadState(false);
   }, [loadState]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activePage]);
 
   async function handleCreateIncident(input: {
     type: string;
@@ -120,7 +126,7 @@ export function App() {
     state.incidents.find((i) => i.id === selectedIncidentId) ?? state.incidents[0] ?? null;
 
   return (
-    <div className="min-h-screen bg-[#0e131e] text-[#dee2f2]">
+    <div className="min-h-screen bg-[#111C2D] text-[#F1F5F9]">
       <SidebarAndHeader
         activePage={activePage}
         onNavigate={setActivePage}
@@ -130,17 +136,22 @@ export function App() {
         onRefresh={() => loadState(true)}
         isRefreshing={refreshing}
         mapboxConfigured={state.mapboxConfigured}
+        mobileNavOpen={mobileNavOpen}
+        onMobileNavOpenChange={setMobileNavOpen}
       />
 
-      <main className="pl-60 pt-14 min-h-screen">
-        <div className="p-4 max-w-[1600px] mx-auto">
+      <main className="xl:pl-60 pt-14 pb-20 md:pb-6 min-h-screen">
+        <div className="p-3 xs:p-3.5 md:p-4 xl:p-5 max-w-[1640px] mx-auto">
           {loadError && (
-            <div className="mb-3 p-3 rounded bg-[#a40217]/30 border border-[#ffb4ad]/40 text-xs text-[#ffb4ad] flex items-center justify-between gap-3">
-              <span>{loadError}</span>
+            <div className="mb-4 px-3.5 py-2.5 rounded bg-[#D65353]/15 border border-[#D65353]/50 text-xs text-[#F5B8B8] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-[#D65353] shrink-0" strokeWidth={1.75} />
+                <span className="truncate">{loadError}</span>
+              </div>
               <button
                 type="button"
                 onClick={() => loadState(true)}
-                className="px-2.5 py-1 rounded bg-[#252a36] text-[#dee2f2] font-semibold"
+                className="min-h-[44px] xl:min-h-[32px] px-3 py-1 rounded bg-[#26374D] border border-[#334155] text-[#F1F5F9] font-medium hover:bg-[#334155]/70 shrink-0"
               >
                 Retry
               </button>
@@ -148,8 +159,21 @@ export function App() {
           )}
 
           {loading ? (
-            <div className="bg-[#171b27] border border-[#424754] rounded p-8 text-center text-xs text-[#c2c6d6]">
-              Loading RESPONSE 360 backend records...
+            <div className="flex flex-col gap-4" aria-label="Loading operations workspace">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-20 rounded bg-[#1C2B40] border border-[#334155] p-4 flex flex-col justify-between"
+                  >
+                    <div className="h-2.5 w-24 rounded bg-[#26374D]" />
+                    <div className="h-6 w-14 rounded bg-[#26374D]" />
+                  </div>
+                ))}
+              </div>
+              <div className="h-[360px] rounded bg-[#1C2B40] border border-[#334155] flex items-center justify-center text-xs text-[#A7B4C5]">
+                Loading RESPONSE 360 operational state...
+              </div>
             </div>
           ) : (
             <>
@@ -182,6 +206,7 @@ export function App() {
               {activePage === 'incident-management' && (
                 <IncidentManagementPage
                   incidents={state.incidents}
+                  organizations={state.organizations}
                   units={state.units}
                   dispatches={state.dispatches}
                   selectedIncidentId={selectedIncidentId}

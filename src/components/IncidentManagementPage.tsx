@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, ExternalLink, Plus, Search, Send, X } from 'lucide-react';
+import { Building2, Download, ExternalLink, Plus, Search, Send, Siren, X } from 'lucide-react';
 import {
   hasFiniteGeoCoords as isValidCoordinates,
   VALID_INCIDENT_PRIORITIES,
@@ -8,6 +8,7 @@ import {
   type Incident,
   type IncidentPriority,
   type IncidentStatus,
+  type Organization,
   type ResponseUnit,
 } from '../types';
 import { searchIncidents } from '../api/client';
@@ -16,6 +17,7 @@ import { IncidentStatusBadge, PriorityBadge } from './StatusBadge';
 
 interface IncidentManagementPageProps {
   incidents: Incident[];
+  organizations: Organization[];
   units: ResponseUnit[];
   dispatches: DispatchRecord[];
   selectedIncidentId: string | null;
@@ -45,6 +47,7 @@ const ISLAMABAD_PRESETS = [
 
 export function IncidentManagementPage({
   incidents,
+  organizations,
   units,
   dispatches,
   selectedIncidentId,
@@ -61,7 +64,6 @@ export function IncidentManagementPage({
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  // Registration form state
   const [formType, setFormType] = useState('Fire');
   const [formLocation, setFormLocation] = useState('');
   const [formDescription, setFormDescription] = useState('');
@@ -125,6 +127,10 @@ export function IncidentManagementPage({
     ? dispatches.filter((d) => d.incidentID === selectedIncident.id && d.status !== 'Cancelled')
     : [];
 
+  const getRequiredOrgNames = (inc: Incident) =>
+    (inc.requiredOrganizationIds ?? [])
+      .map((id) => organizations.find((o) => o.id === id)?.name ?? `Org #${id}`);
+
   function handleExportCsv() {
     const headers = ['ID', 'Type', 'Location', 'Description', 'Priority', 'Status', 'Longitude', 'Latitude'];
     const rows = filteredIncidents.map((i) =>
@@ -186,27 +192,27 @@ export function IncidentManagementPage({
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col gap-4">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#adc6ff]">
-            EOC-ISB · RECORDS
+          <div className="flex items-center gap-2">
+            <Siren className="w-4 h-4 text-[#D65353]" strokeWidth={1.75} />
+            <h1 className="text-lg font-semibold text-[#F1F5F9]">
+              Incident Management
+            </h1>
           </div>
-          <h1 className="font-display-plex text-[22px] font-semibold text-[#dee2f2]">
-            Incident Management
-          </h1>
-          <p className="text-xs text-[#c2c6d6]">
-            Active &amp; Historical Emergency Records — Islamabad
+          <p className="text-xs text-[#A7B4C5] mt-0.5">
+            Emergency incident intake, multi-agency requirements, status tracking, and dispatch handoff.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExportCsv}
-            className="h-9 px-3.5 rounded bg-[#252a36] border border-[#424754] text-xs font-semibold text-[#dee2f2] hover:bg-[#303541] transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] xl:min-h-[36px] xl:h-9 px-3.5 rounded bg-[#26374D] border border-[#334155] text-xs font-medium text-[#F1F5F9] hover:bg-[#334155]/70 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5 text-[#A7B4C5]" strokeWidth={1.75} />
             <span>Export Log</span>
           </button>
           <button
@@ -215,25 +221,28 @@ export function IncidentManagementPage({
               setFormError(null);
               setIsModalOpen(true);
             }}
-            className="h-9 px-3.5 rounded bg-[#4d8eff] text-[#00285d] text-xs font-semibold hover:bg-[#adc6ff] transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] xl:min-h-[36px] xl:h-9 px-3.5 sm:px-4 rounded bg-[#D97745] text-[#0D1726] text-xs font-semibold hover:bg-[#E38554] transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" strokeWidth={2} />
             <span>Create New Incident</span>
           </button>
         </div>
       </div>
 
       {/* Filter Toolbar */}
-      <div className="bg-[#171b27] border border-[#424754] rounded p-3 grid grid-cols-1 md:grid-cols-12 gap-2.5">
-        <div className="md:col-span-6 relative">
-          <Search className="w-3.5 h-3.5 text-[#c2c6d6] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <div className="bg-[#1C2B40] border border-[#334155] rounded p-3 grid grid-cols-1 xs:grid-cols-2 md:grid-cols-12 gap-2.5">
+        <div className="xs:col-span-2 md:col-span-6 relative">
+          <Search
+            className="w-3.5 h-3.5 text-[#A7B4C5] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            strokeWidth={1.75}
+          />
           <input
             type="text"
             aria-label="Filter incidents by ID, location, or keyword"
             value={searchQuery}
             onChange={(e) => onSearchQueryChange(e.target.value)}
             placeholder="Search by ID, location, or keyword..."
-            className="w-full h-9 pl-8 pr-3 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] placeholder:text-[#8c909f] focus:outline-none focus:border-[#4d8eff]"
+            className="w-full h-11 md:h-9 pl-8 pr-3 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] placeholder:text-[#A7B4C5]/70 focus:outline-none focus:border-[#D97745]"
           />
         </div>
 
@@ -242,7 +251,7 @@ export function IncidentManagementPage({
             aria-label="Filter by priority"
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
-            className="w-full h-9 px-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+            className="w-full h-11 md:h-9 px-2.5 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
           >
             <option value="ALL">Priority: All</option>
             {VALID_INCIDENT_PRIORITIES.map((p) => (
@@ -258,7 +267,7 @@ export function IncidentManagementPage({
             aria-label="Filter by category"
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="w-full h-9 px-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+            className="w-full h-11 md:h-9 px-2.5 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
           >
             <option value="ALL">Category: All</option>
             <option value="fire">Category: Fire</option>
@@ -271,12 +280,12 @@ export function IncidentManagementPage({
           </select>
         </div>
 
-        <div className="md:col-span-2">
+        <div className="xs:col-span-2 md:col-span-2">
           <select
             aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full h-9 px-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+            className="w-full h-11 md:h-9 px-2.5 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
           >
             <option value="ALL">Status: All</option>
             {VALID_INCIDENT_STATUSES.map((s) => (
@@ -288,51 +297,125 @@ export function IncidentManagementPage({
         </div>
       </div>
 
-      {/* Main Split: Incident Queue Table + Selected Incident Inspector */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
-        <section className="lg:col-span-7 bg-[#171b27] border border-[#424754] rounded p-3">
-          <div className="flex items-center justify-between pb-2.5 border-b border-[#424754]">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#dee2f2]">
-              INCIDENT QUEUE
+      {/* Main Split: Incident Queue (Cards on Mobile, Table on Tablet/Desktop) + Inspector */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <section className="xl:col-span-7 bg-[#1C2B40] border border-[#334155] rounded p-3.5 md:p-4">
+          <div className="flex items-center justify-between pb-3 border-b border-[#334155]">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#F1F5F9]">
+              Incident Queue
             </h2>
-            <span className="text-[11px] font-semibold text-[#c2c6d6] tabular-telemetry">
-              {filteredIncidents.length} RECORDS
+            <span className="text-[11px] font-medium text-[#A7B4C5] tabular-telemetry">
+              {filteredIncidents.length} Record{filteredIncidents.length === 1 ? '' : 's'}
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Incident Cards (<768px) */}
+          <div className="md:hidden flex flex-col gap-2.5 mt-3">
+            {filteredIncidents.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#A7B4C5] bg-[#0D1726] border border-[#334155] rounded">
+                {incidents.length === 0
+                  ? 'No incidents registered yet. Tap "Create New Incident" to log an emergency.'
+                  : 'No incidents match your current search or filter criteria.'}
+              </div>
+            ) : (
+              filteredIncidents.map((inc) => {
+                const active = selectedIncident?.id === inc.id;
+                const reqOrgs = getRequiredOrgNames(inc);
+                return (
+                  <div
+                    key={inc.id}
+                    onClick={() => onSelectIncident(inc.id)}
+                    className={`rounded border p-3 flex flex-col gap-2 transition-colors ${
+                      active
+                        ? 'bg-[#26374D] border-[#D97745]'
+                        : 'bg-[#111C2D] border-[#334155]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-[#F1F5F9] tabular-telemetry">
+                          {inc.id}
+                        </span>
+                        <span className="text-xs text-[#F1F5F9] truncate">{inc.type}</span>
+                      </div>
+                      <IncidentStatusBadge status={inc.status} />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-[#A7B4C5] truncate">{inc.location}</span>
+                      <PriorityBadge priority={inc.priority} />
+                    </div>
+
+                    <div className="text-[11px] text-[#A7B4C5] truncate">
+                      {reqOrgs.length > 0 ? reqOrgs.join(', ') : 'Manual org review'}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenFullDetails(inc.id);
+                        }}
+                        className="min-h-[44px] px-3 rounded bg-[#1C2B40] border border-[#334155] text-xs font-medium text-[#F1F5F9] hover:bg-[#26374D]"
+                      >
+                        Full Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenDispatch(inc.id);
+                        }}
+                        className="min-h-[44px] px-3 rounded bg-[#D97745] text-[#0D1726] text-xs font-semibold hover:bg-[#E38554]"
+                      >
+                        Dispatch
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Tablet & Desktop Table (>=768px) */}
+          <div className="hidden md:block overflow-x-auto mt-2">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-[#424754] text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6]">
-                  <th className="py-2 px-2">INCIDENT ID</th>
-                  <th className="py-2 px-2">CATEGORY</th>
-                  <th className="py-2 px-2">LOCATION</th>
-                  <th className="py-2 px-2">PRIORITY</th>
-                  <th className="py-2 px-2 text-right">STATUS</th>
+                <tr className="bg-[#26374D] border-b border-[#334155] text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5]">
+                  <th className="py-2 px-3">ID</th>
+                  <th className="py-2 px-3">Category</th>
+                  <th className="py-2 px-3">Location &amp; Agencies</th>
+                  <th className="py-2 px-3">Priority</th>
+                  <th className="py-2 px-3 text-right">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#252a36] text-xs">
+              <tbody className="divide-y divide-[#334155]/60 text-xs">
                 {filteredIncidents.map((inc) => {
                   const active = selectedIncident?.id === inc.id;
+                  const reqOrgs = getRequiredOrgNames(inc);
                   return (
                     <tr
                       key={inc.id}
                       onClick={() => onSelectIncident(inc.id)}
                       className={`cursor-pointer transition-colors ${
-                        active ? 'bg-[#252a36]' : 'hover:bg-[#1b1f2b]'
+                        active ? 'bg-[#26374D]' : 'hover:bg-[#26374D]/50'
                       }`}
                     >
-                      <td className="py-2.5 px-2 font-semibold text-[#adc6ff] tabular-telemetry whitespace-nowrap">
+                      <td className="py-2.5 px-3 font-semibold text-[#F1F5F9] tabular-telemetry whitespace-nowrap">
                         {inc.id}
                       </td>
-                      <td className="py-2.5 px-2 text-[#dee2f2]">{inc.type}</td>
-                      <td className="py-2.5 px-2 text-[#c2c6d6] max-w-[180px] truncate">
-                        {inc.location}
+                      <td className="py-2.5 px-3 text-[#F1F5F9]">{inc.type}</td>
+                      <td className="py-2.5 px-3 max-w-[210px]">
+                        <div className="text-[#F1F5F9] truncate">{inc.location}</div>
+                        <div className="text-[11px] text-[#A7B4C5] truncate">
+                          {reqOrgs.length > 0 ? reqOrgs.join(', ') : 'Manual org review'}
+                        </div>
                       </td>
-                      <td className="py-2.5 px-2">
+                      <td className="py-2.5 px-3">
                         <PriorityBadge priority={inc.priority} />
                       </td>
-                      <td className="py-2.5 px-2 text-right">
+                      <td className="py-2.5 px-3 text-right">
                         <IncidentStatusBadge status={inc.status} />
                       </td>
                     </tr>
@@ -340,8 +423,10 @@ export function IncidentManagementPage({
                 })}
                 {filteredIncidents.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-xs text-[#c2c6d6]">
-                      No incidents match your current search or filter criteria.
+                    <td colSpan={5} className="py-8 text-center text-xs text-[#A7B4C5]">
+                      {incidents.length === 0
+                        ? 'No incidents registered yet. Click "Create New Incident" to log an emergency.'
+                        : 'No incidents match your current search or filter criteria.'}
                     </td>
                   </tr>
                 )}
@@ -350,20 +435,20 @@ export function IncidentManagementPage({
           </div>
         </section>
 
-        {/* Right Inspector Panel */}
-        <section className="lg:col-span-5 bg-[#171b27] border border-[#424754] rounded p-3.5 flex flex-col gap-3">
+        {/* Inspector Panel */}
+        <section className="xl:col-span-5 bg-[#1C2B40] border border-[#334155] rounded p-3.5 md:p-4 flex flex-col gap-3">
           {!selectedIncident ? (
-            <div className="p-6 text-center text-xs text-[#c2c6d6]">
-              Select an incident from the queue or register a new incident.
+            <div className="p-6 text-center text-xs text-[#A7B4C5]">
+              Select an incident from the queue or register a new incident to inspect details.
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#424754]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#334155]">
                 <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6]">
-                    SELECTED INCIDENT
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5]">
+                    Selected Incident
                   </div>
-                  <div className="font-display-plex text-lg font-semibold text-[#adc6ff] tabular-telemetry">
+                  <div className="text-lg font-semibold text-[#F1F5F9] tabular-telemetry">
                     {selectedIncident.id}
                   </div>
                 </div>
@@ -373,27 +458,52 @@ export function IncidentManagementPage({
                 </div>
               </div>
 
-              <div className="bg-[#1b1f2b] border border-[#424754] rounded p-2.5 flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#dee2f2]">
-                  {selectedIncident.type}
-                </span>
-                <span className="text-[11px] text-[#c2c6d6] tabular-telemetry">
-                  {isValidCoordinates(selectedIncident.longitude, selectedIncident.latitude)
-                    ? `${selectedIncident.latitude.toFixed(4)}° N, ${selectedIncident.longitude.toFixed(4)}° E`
-                    : 'No valid coordinates'}
-                </span>
+              <div className="bg-[#111C2D] border border-[#334155] rounded p-3 flex flex-col gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[#F1F5F9]">{selectedIncident.type}</span>
+                  <span className="text-[11px] text-[#A7B4C5] tabular-telemetry">
+                    {isValidCoordinates(selectedIncident.longitude, selectedIncident.latitude)
+                      ? `${selectedIncident.latitude.toFixed(4)}° N, ${selectedIncident.longitude.toFixed(4)}° E`
+                      : 'No valid coordinates'}
+                  </span>
+                </div>
+                <div className="text-[#F1F5F9] leading-relaxed">
+                  {selectedIncident.description}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#334155]/60 text-[11px]">
+                  <div>
+                    <span className="text-[#A7B4C5]">Location: </span>
+                    <span className="text-[#F1F5F9]">{selectedIncident.location}</span>
+                  </div>
+                  <div>
+                    <span className="text-[#A7B4C5]">Log Timestamp: </span>
+                    <span className="text-[#A7B4C5] tabular-telemetry">Not recorded</span>
+                  </div>
+                </div>
               </div>
 
+              {/* Required Organizations */}
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6] mb-1">
-                  INCIDENT SUMMARY
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5] mb-1.5">
+                  <Building2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Required Organizations</span>
                 </div>
-                <p className="text-xs text-[#dee2f2] leading-relaxed">
-                  {selectedIncident.description}
-                </p>
-                <p className="text-[11px] text-[#c2c6d6] mt-1">
-                  Location: {selectedIncident.location}
-                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {getRequiredOrgNames(selectedIncident).length > 0 ? (
+                    getRequiredOrgNames(selectedIncident).map((name) => (
+                      <span
+                        key={name}
+                        className="px-2 py-1 rounded-sm bg-[#26374D] border border-[#334155] text-[11px] font-medium text-[#F1F5F9]"
+                      >
+                        {name}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-[11px] text-[#A7B4C5]">
+                      No automatic agency match — review required.
+                    </span>
+                  )}
+                </div>
               </div>
 
               <TacticalMap
@@ -401,15 +511,15 @@ export function IncidentManagementPage({
                 units={units}
                 dispatches={assignedDispatches}
                 selectedIncidentId={selectedIncident.id}
-                heightClass="h-[175px]"
+                heightClass="h-[190px]"
                 compact
               />
 
               {/* Quick Status Update */}
-              <div className="flex items-center justify-between gap-2 bg-[#1b1f2b] border border-[#424754] rounded p-2.5">
+              <div className="flex items-center justify-between gap-2 bg-[#111C2D] border border-[#334155] rounded p-2.5">
                 <label
                   htmlFor="inspector-status-select"
-                  className="text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6]"
+                  className="text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5]"
                 >
                   Update Status
                 </label>
@@ -428,7 +538,7 @@ export function IncidentManagementPage({
                       setStatusUpdatePending(false);
                     }
                   }}
-                  className="h-8 px-2 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+                  className="h-11 md:h-8 px-2.5 bg-[#1C2B40] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
                 >
                   {VALID_INCIDENT_STATUSES.map((s) => (
                     <option key={s} value={s}>
@@ -440,15 +550,15 @@ export function IncidentManagementPage({
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6]">
-                    ASSIGNED UNITS
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5]">
+                    Assigned Units
                   </span>
-                  <span className="text-[11px] text-[#c2c6d6] tabular-telemetry">
-                    {assignedDispatches.length} UNITS
+                  <span className="text-[11px] text-[#A7B4C5] tabular-telemetry">
+                    {assignedDispatches.length} Unit{assignedDispatches.length === 1 ? '' : 's'}
                   </span>
                 </div>
                 {assignedDispatches.length === 0 ? (
-                  <div className="p-2.5 rounded bg-[#090e19] border border-[#424754] text-[11px] text-[#c2c6d6]">
+                  <div className="p-2.5 rounded bg-[#0D1726] border border-[#334155] text-[11px] text-[#A7B4C5]">
                     No units dispatched to {selectedIncident.id} yet.
                   </div>
                 ) : (
@@ -456,12 +566,12 @@ export function IncidentManagementPage({
                     {assignedDispatches.map((d) => (
                       <div
                         key={d.dispatchID}
-                        className="px-2.5 py-1.5 rounded bg-[#1b1f2b] border border-[#424754] flex items-center justify-between text-xs"
+                        className="px-2.5 py-2 rounded bg-[#111C2D] border border-[#334155] flex items-center justify-between text-xs"
                       >
-                        <span className="font-semibold text-[#dee2f2] tabular-telemetry">
+                        <span className="font-semibold text-[#F1F5F9] tabular-telemetry">
                           {d.unitID} · {d.organizationName}
                         </span>
-                        <span className="text-[11px] text-[#4edea3] tabular-telemetry">
+                        <span className="text-[11px] font-medium text-[#7CE0BF] tabular-telemetry">
                           {d.estimatedMinutes.toFixed(1)} min
                         </span>
                       </div>
@@ -470,21 +580,21 @@ export function IncidentManagementPage({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => onOpenFullDetails(selectedIncident.id)}
-                  className="h-9 px-3 rounded bg-[#252a36] border border-[#424754] text-xs font-semibold text-[#dee2f2] hover:bg-[#303541] transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[44px] xl:min-h-[36px] xl:h-9 px-3 rounded bg-[#26374D] border border-[#334155] text-xs font-medium text-[#F1F5F9] hover:bg-[#334155]/70 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Full Details</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-[#A7B4C5]" strokeWidth={1.75} />
+                  <span>Full Details</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenDispatch(selectedIncident.id)}
-                  className="h-9 px-3 rounded bg-[#4d8eff] text-[#00285d] text-xs font-semibold hover:bg-[#adc6ff] transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[44px] xl:min-h-[36px] xl:h-9 px-3 rounded bg-[#D97745] text-[#0D1726] text-xs font-semibold hover:bg-[#E38554] transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>Dispatch Units</span>
                 </button>
               </div>
@@ -493,19 +603,23 @@ export function IncidentManagementPage({
         </section>
       </div>
 
-      {/* Create New Incident Modal */}
+      {/* Create New Incident Modal (Full-screen scrollable sheet on Mobile <768px, centered modal on Tablet/Desktop) */}
       {isModalOpen && (
         <div
-          className="fixed inset-0 z-[1000] bg-[#090e19]/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1000] bg-[#0D1726]/85 flex items-end md:items-center justify-center md:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="create-incident-title"
         >
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[#171b27] border border-[#424754] rounded p-5">
-            <div className="flex items-center justify-between pb-3 border-b border-[#424754]">
+          <form
+            onSubmit={handleFormSubmit}
+            className="w-full h-full md:h-auto md:max-w-lg md:max-h-[90vh] bg-[#1C2B40] md:border md:border-[#334155] md:rounded flex flex-col overflow-hidden"
+          >
+            {/* Sticky Sheet Header */}
+            <div className="px-4 md:px-5 py-3.5 border-b border-[#334155] flex items-center justify-between gap-2 shrink-0 bg-[#1C2B40]">
               <h2
                 id="create-incident-title"
-                className="font-display-plex text-base font-semibold text-[#dee2f2]"
+                className="text-base font-semibold text-[#F1F5F9] truncate"
               >
                 Register New Emergency Incident
               </h2>
@@ -513,15 +627,16 @@ export function IncidentManagementPage({
                 type="button"
                 aria-label="Close modal"
                 onClick={() => setIsModalOpen(false)}
-                className="w-7 h-7 flex items-center justify-center rounded bg-[#252a36] text-[#c2c6d6] hover:text-[#dee2f2]"
+                className="min-w-[44px] min-h-[44px] xl:min-w-[32px] xl:min-h-[32px] -mr-2 md:mr-0 flex items-center justify-center rounded bg-[#26374D] border border-[#334155] text-[#A7B4C5] hover:text-[#F1F5F9] shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
-            <form onSubmit={handleFormSubmit} className="mt-4 flex flex-col gap-3">
+            {/* Independently Scrollable Body (keeps inputs clear of virtual keyboards) */}
+            <div className="flex-1 overflow-y-auto p-4 md:p-5 flex flex-col gap-3.5">
               {formError && (
-                <div className="p-2.5 rounded bg-[#a40217]/30 border border-[#ffb4ad]/40 text-xs text-[#ffb4ad]">
+                <div className="p-2.5 rounded bg-[#D65353]/15 border border-[#D65353]/50 text-xs text-[#F5B8B8]">
                   {formError}
                 </div>
               )}
@@ -530,7 +645,7 @@ export function IncidentManagementPage({
                 <div>
                   <label
                     htmlFor="inc-type"
-                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6] mb-1"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5] mb-1"
                   >
                     Incident Category / Type
                   </label>
@@ -541,14 +656,14 @@ export function IncidentManagementPage({
                     value={formType}
                     onChange={(e) => setFormType(e.target.value)}
                     placeholder="Fire, Medical, Accident, Collapse, Rescue..."
-                    className="w-full h-9 px-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+                    className="w-full h-11 md:h-9 px-3 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="inc-priority"
-                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6] mb-1"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5] mb-1"
                   >
                     Priority
                   </label>
@@ -556,7 +671,7 @@ export function IncidentManagementPage({
                     id="inc-priority"
                     value={formPriority}
                     onChange={(e) => setFormPriority(e.target.value as IncidentPriority)}
-                    className="w-full h-9 px-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+                    className="w-full h-11 md:h-9 px-3 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
                   >
                     {VALID_INCIDENT_PRIORITIES.map((p) => (
                       <option key={p} value={p}>
@@ -570,7 +685,7 @@ export function IncidentManagementPage({
               <div>
                 <label
                   htmlFor="inc-location"
-                  className="block text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6] mb-1"
+                  className="block text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5] mb-1"
                 >
                   Location / Sector
                 </label>
@@ -581,14 +696,14 @@ export function IncidentManagementPage({
                   value={formLocation}
                   onChange={(e) => setFormLocation(e.target.value)}
                   placeholder="e.g. Blue Area, Jinnah Avenue, Islamabad"
-                  className="w-full h-9 px-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+                  className="w-full h-11 md:h-9 px-3 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="inc-desc"
-                  className="block text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6] mb-1"
+                  className="block text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5] mb-1"
                 >
                   Description
                 </label>
@@ -599,17 +714,17 @@ export function IncidentManagementPage({
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
                   placeholder="Enter emergency details reported by caller..."
-                  className="w-full p-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+                  className="w-full p-3 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
                 />
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6]">
-                    Click Map or Select Sector Preset
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5]">
+                    Tap Map or Select Sector Preset
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5 mb-2">
+                <div className="flex flex-wrap gap-1.5 mb-2.5">
                   {ISLAMABAD_PRESETS.map((preset) => (
                     <button
                       key={preset.label}
@@ -619,18 +734,18 @@ export function IncidentManagementPage({
                         setFormLat(String(preset.lat));
                         if (!formLocation.trim()) setFormLocation(preset.label);
                       }}
-                      className="px-2 py-1 rounded bg-[#252a36] border border-[#424754] text-[11px] text-[#c2c6d6] hover:text-[#dee2f2] hover:bg-[#303541]"
+                      className="min-h-[38px] md:min-h-0 px-2.5 py-1 rounded bg-[#26374D] border border-[#334155] text-[11px] text-[#A7B4C5] hover:text-[#F1F5F9] hover:bg-[#334155]/70"
                     >
                       {preset.label}
                     </button>
                   ))}
                 </div>
-                <div className="mb-2.5">
+                <div className="mb-3">
                   <TacticalMap
                     incidents={[]}
                     units={[]}
                     dispatches={[]}
-                    heightClass="h-[150px]"
+                    heightClass="h-[160px]"
                     compact
                     pickedCoords={
                       isValidCoordinates(Number.parseFloat(formLon), Number.parseFloat(formLat))
@@ -643,11 +758,11 @@ export function IncidentManagementPage({
                     }}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 xs:grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="inc-lon"
-                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6] mb-1"
+                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5] mb-1"
                     >
                       Longitude (-180 to 180)
                     </label>
@@ -658,13 +773,13 @@ export function IncidentManagementPage({
                       required
                       value={formLon}
                       onChange={(e) => setFormLon(e.target.value)}
-                      className="w-full h-9 px-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] tabular-telemetry focus:outline-none focus:border-[#4d8eff]"
+                      className="w-full h-11 md:h-9 px-3 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] tabular-telemetry focus:outline-none focus:border-[#D97745]"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="inc-lat"
-                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6] mb-1"
+                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5] mb-1"
                     >
                       Latitude (-90 to 90)
                     </label>
@@ -675,30 +790,31 @@ export function IncidentManagementPage({
                       required
                       value={formLat}
                       onChange={(e) => setFormLat(e.target.value)}
-                      className="w-full h-9 px-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] tabular-telemetry focus:outline-none focus:border-[#4d8eff]"
+                      className="w-full h-11 md:h-9 px-3 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] tabular-telemetry focus:outline-none focus:border-[#D97745]"
                     />
                   </div>
                 </div>
               </div>
+            </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#424754]">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="h-9 px-4 rounded bg-[#252a36] border border-[#424754] text-xs font-semibold text-[#dee2f2] hover:bg-[#303541]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="h-9 px-4 rounded bg-[#4d8eff] text-[#00285d] text-xs font-semibold hover:bg-[#adc6ff] disabled:opacity-60"
-                >
-                  {isSubmitting ? 'Saving...' : 'Register Incident'}
-                </button>
-              </div>
-            </form>
-          </div>
+            {/* Sticky Bottom Action Bar */}
+            <div className="px-4 md:px-5 py-3 border-t border-[#334155] bg-[#1C2B40] pb-safe grid grid-cols-2 md:flex md:items-center md:justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="min-h-[44px] md:min-h-[36px] md:h-9 px-4 rounded bg-[#26374D] border border-[#334155] text-xs font-medium text-[#F1F5F9] hover:bg-[#334155]/70"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="min-h-[44px] md:min-h-[36px] md:h-9 px-4 rounded bg-[#D97745] text-[#0D1726] text-xs font-semibold hover:bg-[#E38554] disabled:opacity-60"
+              >
+                {isSubmitting ? 'Saving...' : 'Register Incident'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

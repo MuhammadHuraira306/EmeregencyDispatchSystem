@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   Clock,
-  LayoutGrid,
-  Radio,
-  Radar,
+  LayoutDashboard,
+  Map,
+  Menu,
+  MoreHorizontal,
+  PanelLeft,
+  RadioTower,
   RefreshCw,
   Search,
   ShieldAlert,
+  Siren,
   Truck,
+  X,
 } from 'lucide-react';
 
 export type NavPage =
@@ -28,15 +32,33 @@ interface SidebarAndHeaderProps {
   onRefresh: () => void;
   isRefreshing: boolean;
   mapboxConfigured: boolean;
+  mobileNavOpen: boolean;
+  onMobileNavOpenChange: (open: boolean) => void;
 }
 
-const NAV_ITEMS: Array<{ id: NavPage; label: string; icon: typeof LayoutGrid }> = [
-  { id: 'overview', label: 'Overview', icon: LayoutGrid },
-  { id: 'live-operations', label: 'Live Operations', icon: Radar },
-  { id: 'incident-management', label: 'Incident Management', icon: AlertTriangle },
-  { id: 'response-units', label: 'Response Units', icon: Truck },
-  { id: 'dispatch-center', label: 'Dispatch Center', icon: Radio },
+const NAV_ITEMS: Array<{ id: NavPage; label: string; shortLabel: string; icon: typeof LayoutDashboard }> = [
+  { id: 'overview', label: 'Overview', shortLabel: 'Overview', icon: LayoutDashboard },
+  { id: 'live-operations', label: 'Live Operations', shortLabel: 'Map', icon: Map },
+  { id: 'dispatch-center', label: 'Dispatch Center', shortLabel: 'Dispatch', icon: RadioTower },
+  { id: 'incident-management', label: 'Incidents', shortLabel: 'Incidents', icon: Siren },
+  { id: 'response-units', label: 'Response Units', shortLabel: 'Units', icon: Truck },
 ];
+
+const MOBILE_BOTTOM_TABS: Array<{ id: NavPage; label: string; icon: typeof Map }> = [
+  { id: 'live-operations', label: 'Map', icon: Map },
+  { id: 'dispatch-center', label: 'Dispatch', icon: RadioTower },
+  { id: 'incident-management', label: 'Incidents', icon: Siren },
+  { id: 'response-units', label: 'Units', icon: Truck },
+];
+
+const PAGE_TITLES: Record<NavPage, string> = {
+  overview: 'Overview',
+  'live-operations': 'Live Operations',
+  'dispatch-center': 'Dispatch Center',
+  'incident-management': 'Incidents',
+  'incident-details': 'Incident Details',
+  'response-units': 'Response Units',
+};
 
 export function SidebarAndHeader({
   activePage,
@@ -47,8 +69,11 @@ export function SidebarAndHeader({
   onRefresh,
   isRefreshing,
   mapboxConfigured,
+  mobileNavOpen,
+  onMobileNavOpenChange,
 }: SidebarAndHeaderProps) {
   const [pktTime, setPktTime] = useState<string>(() => formatPktClock(new Date()));
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => setPktTime(formatPktClock(new Date())), 1000);
@@ -58,25 +83,61 @@ export function SidebarAndHeader({
   const currentNavHighlight =
     activePage === 'incident-details' ? 'incident-management' : activePage;
 
+  function handleSelectPage(page: NavPage) {
+    onNavigate(page);
+    onMobileNavOpenChange(false);
+    setMobileSearchOpen(false);
+  }
+
   return (
     <>
-      <aside className="fixed left-0 top-0 bottom-0 w-60 bg-[#090e19] border-r border-[#424754] z-40 flex flex-col justify-between">
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 bg-[#0D1726]/80 z-50 xl:hidden"
+          onClick={() => onMobileNavOpenChange(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Desktop persistent sidebar (>=1200px) & Tablet/Mobile collapsible drawer (<1200px) */}
+      <aside
+        aria-label="Workspace Sidebar"
+        className={`fixed left-0 top-0 bottom-0 w-64 xl:w-60 bg-[#0D1726] border-r border-[#334155] z-[60] flex flex-col justify-between transition-transform duration-150 ${
+          mobileNavOpen ? 'translate-x-0' : '-translate-x-full xl:translate-x-0'
+        }`}
+      >
         <div>
-          <div className="h-14 px-4 border-b border-[#424754] flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded bg-[#4d8eff]/15 border border-[#4d8eff]/40 flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-4 h-4 text-[#adc6ff]" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-display-plex text-[15px] font-semibold tracking-tight text-[#dee2f2] uppercase leading-tight">
-                RESPONSE 360
+          <div className="h-14 px-4 border-b border-[#334155] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded bg-[#1C2B40] border border-[#334155] flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-4 h-4 text-[#D97745]" strokeWidth={1.75} />
               </div>
-              <div className="text-[10px] font-medium tracking-wider uppercase text-[#c2c6d6]">
-                ISLAMABAD EOC
+              <div className="min-w-0">
+                <div className="text-[14px] font-semibold tracking-tight text-[#F1F5F9] leading-tight">
+                  RESPONSE 360
+                </div>
+                <div className="text-[11px] font-medium text-[#A7B4C5] leading-tight">
+                  Islamabad EOC
+                </div>
               </div>
             </div>
+            <button
+              type="button"
+              aria-label="Close navigation menu"
+              onClick={() => onMobileNavOpenChange(false)}
+              className="xl:hidden min-w-[44px] min-h-[44px] -mr-2 rounded flex items-center justify-center text-[#A7B4C5] hover:text-[#F1F5F9] hover:bg-[#1C2B40]"
+            >
+              <X className="w-4 h-4" strokeWidth={1.75} />
+            </button>
           </div>
 
-          <nav className="p-3 flex flex-col gap-1" aria-label="Primary Navigation">
+          <div className="px-4 pt-4 pb-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#A7B4C5]">
+              Operations Console
+            </span>
+          </div>
+
+          <nav className="px-2.5 flex flex-col gap-1" aria-label="Primary Navigation">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = currentNavHighlight === item.id;
@@ -84,15 +145,26 @@ export function SidebarAndHeader({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => onNavigate(item.id)}
+                  onClick={() => handleSelectPage(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded text-[13px] whitespace-nowrap text-left ${
+                  className={`relative w-full min-h-[44px] xl:min-h-[38px] flex items-center gap-2.5 px-3 py-2 rounded text-[13px] whitespace-nowrap text-left transition-colors ${
                     isActive
-                      ? 'bg-[#4d8eff] text-[#090e19] font-semibold'
-                      : 'text-[#c2c6d6] hover:bg-[#252a36] hover:text-[#dee2f2]'
+                      ? 'bg-[#1C2B40] text-[#F1F5F9] font-semibold border border-[#334155]'
+                      : 'text-[#A7B4C5] hover:bg-[#1C2B40]/60 hover:text-[#F1F5F9] border border-transparent'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  {isActive && (
+                    <span
+                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#D97745]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-[#D97745]' : 'text-[#A7B4C5]'
+                    }`}
+                    strokeWidth={1.75}
+                  />
                   <span>{item.label}</span>
                 </button>
               );
@@ -100,78 +172,255 @@ export function SidebarAndHeader({
           </nav>
         </div>
 
-        <div className="p-3 border-t border-[#424754] flex flex-col gap-2.5 bg-[#090e19]">
-          <div className="px-2.5 py-1.5 rounded bg-[#171b27] border border-[#424754] flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6]">
+        <div className="p-3 border-t border-[#334155] flex flex-col gap-2.5 bg-[#0D1726]">
+          <div className="px-3 py-2 rounded bg-[#1C2B40] border border-[#334155] flex items-center justify-between gap-2 xl:hidden">
+            <span className="text-[11px] font-medium text-[#A7B4C5]">PKT Clock</span>
+            <span className="text-[11px] font-medium text-[#F1F5F9] tabular-telemetry">
+              {pktTime.slice(-12)}
+            </span>
+          </div>
+
+          <div className="px-3 py-2 rounded bg-[#1C2B40] border border-[#334155] flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[#A7B4C5]">
               Mapbox Routing
             </span>
             <span
-              className={`text-[11px] font-semibold uppercase ${
-                mapboxConfigured ? 'text-[#4edea3]' : 'text-[#ffb4ad]'
+              className={`inline-flex items-center gap-1.5 text-[11px] font-medium tabular-telemetry ${
+                mapboxConfigured ? 'text-[#7CE0BF]' : 'text-[#F5B8B8]'
               }`}
             >
-              {mapboxConfigured ? 'Token Set' : 'No Token'}
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  mapboxConfigured ? 'bg-[#299D78]' : 'bg-[#D65353]'
+                }`}
+              />
+              {mapboxConfigured ? 'Configured' : 'No Token'}
             </span>
           </div>
+
           <div className="flex items-center gap-2.5 px-1">
-            <div className="w-8 h-8 rounded bg-[#1b1f2b] border border-[#424754] flex items-center justify-center text-xs font-semibold text-[#adc6ff] shrink-0">
-              EOC
+            <div className="w-8 h-8 rounded bg-[#1C2B40] border border-[#334155] flex items-center justify-center text-[11px] font-semibold tabular-telemetry text-[#F1F5F9] shrink-0">
+              ISB
             </div>
             <div className="min-w-0">
-              <div className="text-[13px] font-semibold text-[#dee2f2] truncate">
-                Islamabad EOC
+              <div className="text-[12px] font-semibold text-[#F1F5F9] truncate">
+                Central Control Room
               </div>
-              <div className="text-[11px] text-[#c2c6d6] truncate">
-                Dispatch Control Room
+              <div className="text-[11px] text-[#A7B4C5] truncate">
+                Multi-Agency Coordination
               </div>
             </div>
           </div>
         </div>
       </aside>
 
-      <header className="fixed top-0 left-60 right-0 h-14 bg-[#171b27] border-b border-[#424754] z-30 px-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-[#090e19] border border-[#424754] whitespace-nowrap">
-            <Clock className="w-3.5 h-3.5 text-[#c2c6d6]" />
-            <span className="text-xs font-medium text-[#dee2f2] tabular-telemetry">
-              {pktTime}
-            </span>
+      {/* Top Application Header */}
+      <header className="fixed top-0 left-0 xl:left-60 right-0 bg-[#0D1726] border-b border-[#334155] z-40">
+        <div className="h-14 px-3 md:px-4 flex items-center justify-between gap-2 md:gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {/* Tablet collapsible sidebar toggle (768px-1199px) */}
+            <button
+              type="button"
+              aria-label="Open navigation menu"
+              onClick={() => onMobileNavOpenChange(true)}
+              className="hidden md:flex xl:hidden min-w-[44px] min-h-[44px] rounded bg-[#1C2B40] border border-[#334155] items-center justify-center text-[#F1F5F9] hover:bg-[#26374D] shrink-0"
+            >
+              <PanelLeft className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+
+            {/* Mobile brand mark & page title (<768px) */}
+            <div className="flex md:hidden items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded bg-[#1C2B40] border border-[#334155] flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-4 h-4 text-[#D97745]" strokeWidth={1.75} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#A7B4C5] leading-none">
+                  RESPONSE 360
+                </div>
+                <div className="text-xs font-semibold text-[#F1F5F9] truncate leading-tight mt-0.5">
+                  {PAGE_TITLES[activePage]}
+                </div>
+              </div>
+            </div>
+
+            {/* Tablet & Desktop breadcrumbs */}
+            <div className="hidden md:flex items-center gap-2 min-w-0 text-xs">
+              <span className="text-[#A7B4C5]">Operations</span>
+              <span className="text-[#334155]">/</span>
+              <span className="font-semibold text-[#F1F5F9] truncate">
+                {PAGE_TITLES[activePage]}
+              </span>
+            </div>
+
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#1C2B40] border border-[#334155] whitespace-nowrap">
+              <Clock className="w-3.5 h-3.5 text-[#A7B4C5]" strokeWidth={1.75} />
+              <span className="text-[11px] font-medium text-[#F1F5F9] tabular-telemetry">
+                {pktTime}
+              </span>
+            </div>
           </div>
-          <span className="hidden xl:inline text-xs text-[#c2c6d6] whitespace-nowrap">
-            Emergency Response &amp; Multi-Agency Dispatch
-          </span>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Tablet & Desktop inline search */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onGlobalSearchSubmit();
+              }}
+              className="hidden md:block relative w-52 lg:w-64"
+            >
+              <Search
+                className="w-3.5 h-3.5 text-[#A7B4C5] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                strokeWidth={1.75}
+              />
+              <input
+                type="text"
+                aria-label="Search incidents or units"
+                value={globalSearch}
+                onChange={(e) => onGlobalSearchChange(e.target.value)}
+                placeholder="Search ID, unit, sector..."
+                className="w-full h-9 xl:h-8 pl-8 pr-2.5 bg-[#1C2B40] border border-[#334155] rounded text-xs text-[#F1F5F9] placeholder:text-[#A7B4C5]/75 focus:outline-none focus:border-[#D97745]"
+              />
+            </form>
+
+            {/* Mobile search toggle button (<768px) */}
+            <button
+              type="button"
+              aria-label="Toggle search bar"
+              aria-expanded={mobileSearchOpen}
+              onClick={() => setMobileSearchOpen((v) => !v)}
+              className={`md:hidden min-w-[44px] min-h-[44px] rounded border flex items-center justify-center transition-colors ${
+                mobileSearchOpen
+                  ? 'bg-[#26374D] border-[#D97745] text-[#F1F5F9]'
+                  : 'bg-[#1C2B40] border-[#334155] text-[#A7B4C5] hover:text-[#F1F5F9]'
+              }`}
+            >
+              <Search className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Refresh Data"
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              className="min-w-[44px] min-h-[44px] xl:min-h-[32px] xl:h-8 px-2.5 md:px-3 rounded bg-[#26374D] border border-[#334155] text-xs font-medium text-[#F1F5F9] hover:bg-[#334155]/70 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`w-4 h-4 xl:w-3.5 xl:h-3.5 text-[#A7B4C5] ${isRefreshing ? 'animate-spin' : ''}`}
+                strokeWidth={1.75}
+              />
+              <span className="hidden md:inline">Refresh Data</span>
+            </button>
+
+            <button
+              type="button"
+              aria-label="Open menu"
+              onClick={() => onMobileNavOpenChange(true)}
+              className="md:hidden min-w-[44px] min-h-[44px] rounded bg-[#1C2B40] border border-[#334155] flex items-center justify-center text-[#F1F5F9] hover:bg-[#26374D] shrink-0"
+            >
+              <Menu className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              onGlobalSearchSubmit();
-            }}
-            className="relative w-64"
-          >
-            <Search className="w-3.5 h-3.5 text-[#c2c6d6] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              aria-label="Search incidents or units"
-              value={globalSearch}
-              onChange={(e) => onGlobalSearchChange(e.target.value)}
-              placeholder="Search incidents, units, sectors..."
-              className="w-full h-8 pl-8 pr-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] placeholder:text-[#8c909f] focus:outline-none focus:border-[#4d8eff]"
-            />
-          </form>
+        {/* Mobile expandable search strip */}
+        {mobileSearchOpen && (
+          <div className="md:hidden px-3 pb-2.5 pt-1 border-t border-[#334155]/70 bg-[#0D1726]">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onGlobalSearchSubmit();
+                setMobileSearchOpen(false);
+              }}
+              className="flex items-center gap-2"
+            >
+              <div className="relative flex-1 min-w-0">
+                <Search
+                  className="w-3.5 h-3.5 text-[#A7B4C5] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.75}
+                />
+                <input
+                  type="text"
+                  aria-label="Search incidents or units mobile"
+                  value={globalSearch}
+                  onChange={(e) => onGlobalSearchChange(e.target.value)}
+                  placeholder="Search ID, unit, sector..."
+                  className="w-full h-11 pl-9 pr-3 bg-[#1C2B40] border border-[#334155] rounded text-xs text-[#F1F5F9] placeholder:text-[#A7B4C5]/75 focus:outline-none focus:border-[#D97745]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="h-11 px-4 rounded bg-[#D97745] text-[#0D1726] text-xs font-semibold shrink-0"
+              >
+                Go
+              </button>
+            </form>
+          </div>
+        )}
+      </header>
+
+      {/* Mobile Bottom Navigation Bar (<768px) */}
+      <nav
+        aria-label="Mobile Bottom Navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0D1726] border-t border-[#334155] pb-safe"
+      >
+        <div className="grid grid-cols-5 h-16">
+          {MOBILE_BOTTOM_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = currentNavHighlight === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSelectPage(tab.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+                  isActive ? 'text-[#F1F5F9]' : 'text-[#A7B4C5] hover:text-[#F1F5F9]'
+                }`}
+              >
+                {isActive && (
+                  <span
+                    className="absolute top-0 left-3 right-3 h-[2px] bg-[#D97745] rounded-b"
+                    aria-hidden="true"
+                  />
+                )}
+                <Icon
+                  className={`w-[18px] h-[18px] ${isActive ? 'text-[#D97745]' : 'text-[#A7B4C5]'}`}
+                  strokeWidth={1.75}
+                />
+                <span className="text-[10px] font-medium leading-none truncate max-w-full">
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
 
           <button
             type="button"
-            onClick={onRefresh}
-            disabled={isRefreshing}
-            className="h-8 px-3 rounded bg-[#252a36] border border-[#424754] text-xs font-semibold text-[#dee2f2] hover:bg-[#303541] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
+            onClick={() => onMobileNavOpenChange(true)}
+            aria-label="More navigation options"
+            className={`relative min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+              activePage === 'overview' || mobileNavOpen
+                ? 'text-[#F1F5F9]'
+                : 'text-[#A7B4C5] hover:text-[#F1F5F9]'
+            }`}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>Refresh Data</span>
+            {activePage === 'overview' && (
+              <span
+                className="absolute top-0 left-3 right-3 h-[2px] bg-[#D97745] rounded-b"
+                aria-hidden="true"
+              />
+            )}
+            <MoreHorizontal
+              className={`w-[18px] h-[18px] ${
+                activePage === 'overview' || mobileNavOpen ? 'text-[#D97745]' : 'text-[#A7B4C5]'
+              }`}
+              strokeWidth={1.75}
+            />
+            <span className="text-[10px] font-medium leading-none">More</span>
           </button>
         </div>
-      </header>
+      </nav>
     </>
   );
 }

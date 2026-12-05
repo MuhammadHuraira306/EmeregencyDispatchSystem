@@ -169,13 +169,13 @@ export interface PreviewRouteOverlay {
 }
 
 export const ORGANIZATION_ROUTE_COLORS: Record<number, { color: string; shortLabel: string }> = {
-  1: { color: '#ff7a59', shortLabel: 'Fire & Rescue' },
-  2: { color: '#4edea3', shortLabel: 'Ambulance' },
-  3: { color: '#4d8eff', shortLabel: 'Police' },
-  4: { color: '#fbbf24', shortLabel: 'Rescue Service' },
+  1: { color: '#D97745', shortLabel: 'Fire & Rescue' },
+  2: { color: '#299D78', shortLabel: 'Ambulance' },
+  3: { color: '#5B8DEF', shortLabel: 'Police' },
+  4: { color: '#D6A448', shortLabel: 'Rescue Service' },
 };
 
 export function getOrganizationRouteColor(organizationID: number): string {
-  return ORGANIZATION_ROUTE_COLORS[organizationID]?.color ?? '#4edea3';
+  return ORGANIZATION_ROUTE_COLORS[organizationID]?.color ?? '#299D78';
 }
 

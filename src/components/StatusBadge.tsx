@@ -1,51 +1,99 @@
 import type { IncidentPriority, IncidentStatus, UnitStatus } from '../types';
 
 export function PriorityBadge({ priority }: { priority: IncidentPriority }) {
-  const styles: Record<IncidentPriority, string> = {
-    Critical: 'bg-[#a40217]/30 text-[#ffb4ad] border-[#ffb4ad]/40',
-    High: 'bg-[#93000a]/25 text-[#ffb4ad] border-[#ffb4ad]/25',
-    Medium: 'bg-[#4d8eff]/20 text-[#adc6ff] border-[#4d8eff]/35',
-    Low: 'bg-[#303541] text-[#c2c6d6] border-[#424754]',
+  const styles: Record<IncidentPriority, { box: string; dot: string }> = {
+    Critical: {
+      box: 'bg-[#D65353]/15 text-[#F5B8B8] border-[#D65353]/50',
+      dot: 'bg-[#D65353]',
+    },
+    High: {
+      box: 'bg-[#D97745]/15 text-[#F2BA9C] border-[#D97745]/50',
+      dot: 'bg-[#D97745]',
+    },
+    Medium: {
+      box: 'bg-[#D6A448]/15 text-[#EED091] border-[#D6A448]/45',
+      dot: 'bg-[#D6A448]',
+    },
+    Low: {
+      box: 'bg-[#26374D] text-[#A7B4C5] border-[#334155]',
+      dot: 'bg-[#A7B4C5]',
+    },
   };
+  const s = styles[priority];
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold tracking-wider uppercase border whitespace-nowrap ${styles[priority]}`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-[11px] font-medium tracking-wide uppercase border whitespace-nowrap ${s.box}`}
     >
-      {priority}
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${s.dot}`} />
+      <span>{priority}</span>
     </span>
   );
 }
 
 export function IncidentStatusBadge({ status }: { status: IncidentStatus }) {
-  const styles: Record<IncidentStatus, string> = {
-    Reported: 'bg-[#a40217]/25 text-[#ffb4ad] border-[#ffb4ad]/35',
-    Verified: 'bg-[#4d8eff]/20 text-[#adc6ff] border-[#4d8eff]/35',
-    Dispatched: 'bg-[#4d8eff]/25 text-[#adc6ff] border-[#4d8eff]/50',
-    Responding: 'bg-[#00a572]/20 text-[#4edea3] border-[#4edea3]/40',
-    Resolved: 'bg-[#00a572]/25 text-[#4edea3] border-[#4edea3]/50',
-    Cancelled: 'bg-[#303541] text-[#8c909f] border-[#424754]',
+  const styles: Record<IncidentStatus, { box: string; dot: string }> = {
+    Reported: {
+      box: 'bg-[#D65353]/15 text-[#F5B8B8] border-[#D65353]/45',
+      dot: 'bg-[#D65353]',
+    },
+    Verified: {
+      box: 'bg-[#D6A448]/15 text-[#EED091] border-[#D6A448]/45',
+      dot: 'bg-[#D6A448]',
+    },
+    Dispatched: {
+      box: 'bg-[#D97745]/15 text-[#F2BA9C] border-[#D97745]/50',
+      dot: 'bg-[#D97745]',
+    },
+    Responding: {
+      box: 'bg-[#299D78]/15 text-[#7CE0BF] border-[#299D78]/45',
+      dot: 'bg-[#299D78]',
+    },
+    Resolved: {
+      box: 'bg-[#299D78]/20 text-[#8AE6C7] border-[#299D78]/55',
+      dot: 'bg-[#299D78]',
+    },
+    Cancelled: {
+      box: 'bg-[#26374D] text-[#A7B4C5] border-[#334155]',
+      dot: 'bg-[#A7B4C5]',
+    },
   };
+  const s = styles[status];
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold tracking-wider uppercase border whitespace-nowrap ${styles[status]}`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-[11px] font-medium tracking-wide uppercase border whitespace-nowrap ${s.box}`}
     >
-      {status}
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${s.dot}`} />
+      <span>{status}</span>
     </span>
   );
 }
 
 export function UnitStatusBadge({ status }: { status: UnitStatus }) {
-  const styles: Record<UnitStatus, string> = {
-    Available: 'bg-[#00a572]/20 text-[#4edea3] border-[#4edea3]/40',
-    Dispatched: 'bg-[#4d8eff]/20 text-[#adc6ff] border-[#4d8eff]/40',
-    Responding: 'bg-[#a40217]/25 text-[#ffb4ad] border-[#ffb4ad]/40',
-    Unavailable: 'bg-[#303541] text-[#8c909f] border-[#424754]',
+  const styles: Record<UnitStatus, { box: string; dot: string }> = {
+    Available: {
+      box: 'bg-[#299D78]/15 text-[#7CE0BF] border-[#299D78]/45',
+      dot: 'bg-[#299D78]',
+    },
+    Dispatched: {
+      box: 'bg-[#D97745]/15 text-[#F2BA9C] border-[#D97745]/50',
+      dot: 'bg-[#D97745]',
+    },
+    Responding: {
+      box: 'bg-[#D6A448]/15 text-[#EED091] border-[#D6A448]/45',
+      dot: 'bg-[#D6A448]',
+    },
+    Unavailable: {
+      box: 'bg-[#D65353]/15 text-[#F5B8B8] border-[#D65353]/45',
+      dot: 'bg-[#D65353]',
+    },
   };
+  const s = styles[status];
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold tracking-wider uppercase border whitespace-nowrap ${styles[status]}`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-[11px] font-medium tracking-wide uppercase border whitespace-nowrap ${s.box}`}
     >
-      {status}
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${s.dot}`} />
+      <span>{status}</span>
     </span>
   );
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, ChevronUp, RefreshCw, Search, Truck } from 'lucide-react';
 import {
   VALID_UNIT_STATUSES,
   type DispatchRecord,
@@ -31,6 +31,7 @@ export function ResponseUnitsPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [pendingUnitId, setPendingUnitId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [expandedUnits, setExpandedUnits] = useState<Record<string, boolean>>({});
 
   const availableCount = units.filter((u) => u.status === 'Available').length;
   const dispatchedCount = units.filter((u) => u.status === 'Dispatched').length;
@@ -72,21 +73,23 @@ export function ResponseUnitsPage({
     }
   }
 
+  function toggleUnitCard(unitId: string) {
+    setExpandedUnits((prev) => ({ ...prev, [unitId]: !prev[unitId] }));
+  }
+
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="font-display-plex text-[22px] font-semibold text-[#dee2f2]">
+            <Truck className="w-4 h-4 text-[#A7B4C5]" strokeWidth={1.75} />
+            <h1 className="text-lg font-semibold text-[#F1F5F9]">
               Response Units Fleet
             </h1>
-            <span className="px-2 py-0.5 rounded bg-[#252a36] border border-[#424754] text-[10px] font-semibold uppercase tracking-wider text-[#c2c6d6]">
-              ISLAMABAD EOC
-            </span>
           </div>
-          <p className="text-xs text-[#c2c6d6] mt-0.5">
-            Readiness status and demonstration sector coordinates across {units.length} backend units (static seed coordinates, not live GPS).
+          <p className="text-xs text-[#A7B4C5] mt-0.5">
+            Availability status, active assignments, and predefined station coordinates across {units.length} registered units.
           </p>
         </div>
 
@@ -94,70 +97,73 @@ export function ResponseUnitsPage({
           type="button"
           onClick={onRefresh}
           disabled={isRefreshing}
-          className="h-9 px-3.5 rounded bg-[#252a36] border border-[#424754] text-xs font-semibold text-[#dee2f2] hover:bg-[#303541] transition-colors flex items-center gap-1.5 whitespace-nowrap"
+          className="min-h-[44px] xl:min-h-[36px] xl:h-9 px-3.5 rounded bg-[#26374D] border border-[#334155] text-xs font-medium text-[#F1F5F9] hover:bg-[#334155]/70 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60 self-start sm:self-auto"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 text-[#A7B4C5] ${isRefreshing ? 'animate-spin' : ''}`}
+            strokeWidth={1.75}
+          />
           <span>Reload Units</span>
         </button>
       </div>
 
-      {/* 5 Fleet KPI Cards — 100% real counts */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <div className="bg-[#171b27] border border-[#424754] rounded p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6]">
-            TOTAL FLEET
+      {/* Fleet Status Summary */}
+      <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="bg-[#1C2B40] border border-[#334155] rounded p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5]">
+            Total Fleet
           </div>
-          <div className="mt-1.5 font-display-plex text-[24px] font-semibold text-[#dee2f2] tabular-telemetry">
+          <div className="mt-1.5 text-2xl font-semibold text-[#F1F5F9] tabular-telemetry">
             {units.length}
           </div>
         </div>
-        <div className="bg-[#171b27] border border-[#424754] rounded p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#4edea3]">
-            AVAILABLE
+        <div className="bg-[#1C2B40] border border-[#334155] rounded p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#7CE0BF]">
+            Available
           </div>
-          <div className="mt-1.5 font-display-plex text-[24px] font-semibold text-[#4edea3] tabular-telemetry">
+          <div className="mt-1.5 text-2xl font-semibold text-[#7CE0BF] tabular-telemetry">
             {availableCount}
           </div>
         </div>
-        <div className="bg-[#171b27] border border-[#424754] rounded p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#adc6ff]">
-            DISPATCHED
+        <div className="bg-[#1C2B40] border border-[#334155] rounded p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#F2BA9C]">
+            Dispatched
           </div>
-          <div className="mt-1.5 font-display-plex text-[24px] font-semibold text-[#adc6ff] tabular-telemetry">
+          <div className="mt-1.5 text-2xl font-semibold text-[#F2BA9C] tabular-telemetry">
             {dispatchedCount}
           </div>
         </div>
-        <div className="bg-[#171b27] border border-[#424754] rounded p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#ffb4ad]">
-            RESPONDING
+        <div className="bg-[#1C2B40] border border-[#334155] rounded p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#EED091]">
+            Responding
           </div>
-          <div className="mt-1.5 font-display-plex text-[24px] font-semibold text-[#ffb4ad] tabular-telemetry">
+          <div className="mt-1.5 text-2xl font-semibold text-[#EED091] tabular-telemetry">
             {respondingCount}
           </div>
         </div>
-        <div className="bg-[#171b27] border border-[#424754] rounded p-3.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#8c909f]">
-            UNAVAILABLE
+        <div className="xs:col-span-2 md:col-span-1 bg-[#1C2B40] border border-[#334155] rounded p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#F5B8B8]">
+            Unavailable
           </div>
-          <div className="mt-1.5 font-display-plex text-[24px] font-semibold text-[#c2c6d6] tabular-telemetry">
+          <div className="mt-1.5 text-2xl font-semibold text-[#F5B8B8] tabular-telemetry">
             {unavailableCount}
           </div>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="bg-[#171b27] border border-[#424754] rounded p-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-[#1C2B40] border border-[#334155] rounded p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6] mr-1">
-            ORGANIZATION:
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5] mr-1">
+            Agency:
           </span>
           <button
             type="button"
             onClick={() => setOrgFilter('ALL')}
-            className={`px-2.5 py-1.5 rounded text-[11px] font-semibold transition-colors ${
+            className={`min-h-[40px] xl:min-h-0 px-2.5 py-1.5 rounded-sm text-[11px] font-medium transition-colors border ${
               orgFilter === 'ALL'
-                ? 'bg-[#4d8eff] text-[#00285d]'
-                : 'bg-[#252a36] text-[#c2c6d6] hover:text-[#dee2f2]'
+                ? 'bg-[#D97745] text-[#0D1726] border-[#D97745] font-semibold'
+                : 'bg-[#26374D] text-[#A7B4C5] border-[#334155] hover:text-[#F1F5F9]'
             }`}
           >
             All ({units.length})
@@ -167,10 +173,10 @@ export function ResponseUnitsPage({
               key={org.id}
               type="button"
               onClick={() => setOrgFilter(org.id)}
-              className={`px-2.5 py-1.5 rounded text-[11px] font-semibold transition-colors ${
+              className={`min-h-[40px] xl:min-h-0 px-2.5 py-1.5 rounded-sm text-[11px] font-medium transition-colors border ${
                 orgFilter === org.id
-                  ? 'bg-[#4d8eff] text-[#00285d]'
-                  : 'bg-[#252a36] text-[#c2c6d6] hover:text-[#dee2f2]'
+                  ? 'bg-[#D97745] text-[#0D1726] border-[#D97745] font-semibold'
+                  : 'bg-[#26374D] text-[#A7B4C5] border-[#334155] hover:text-[#F1F5F9]'
               }`}
             >
               {org.name}
@@ -178,12 +184,12 @@ export function ResponseUnitsPage({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-1 xs:grid-cols-2 sm:flex items-center gap-2">
           <select
             aria-label="Filter units by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-8 px-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+            className="h-11 md:h-8 px-2.5 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
           >
             <option value="ALL">All Statuses</option>
             {VALID_UNIT_STATUSES.map((s) => (
@@ -193,85 +199,186 @@ export function ResponseUnitsPage({
             ))}
           </select>
 
-          <div className="relative w-56">
-            <Search className="w-3.5 h-3.5 text-[#c2c6d6] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative w-full sm:w-56">
+            <Search
+              className="w-3.5 h-3.5 text-[#A7B4C5] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={1.75}
+            />
             <input
               type="text"
               aria-label="Filter unit ID, type, or incident"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter Unit ID, type, INC..."
-              className="w-full h-8 pl-8 pr-2.5 bg-[#090e19] border border-[#424754] rounded text-xs text-[#dee2f2] placeholder:text-[#8c909f] focus:outline-none focus:border-[#4d8eff]"
+              className="w-full h-11 md:h-8 pl-8 pr-2.5 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] placeholder:text-[#A7B4C5]/70 focus:outline-none focus:border-[#D97745]"
             />
           </div>
         </div>
       </div>
 
       {errorMsg && (
-        <div className="p-2.5 rounded bg-[#a40217]/30 border border-[#ffb4ad]/40 text-xs text-[#ffb4ad]">
+        <div className="p-2.5 rounded bg-[#D65353]/15 border border-[#D65353]/50 text-xs text-[#F5B8B8]">
           {errorMsg}
         </div>
       )}
 
-      {/* Active Fleet Registry Table */}
-      <section className="bg-[#171b27] border border-[#424754] rounded p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#424754]">
+      {/* Fleet Registry: Mobile Expandable Unit Cards (<768px) + Desktop/Tablet Table (>=768px) */}
+      <section className="bg-[#1C2B40] border border-[#334155] rounded p-3.5 md:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#334155]">
           <div className="flex items-center gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#dee2f2]">
-              ACTIVE FLEET REGISTRY
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#F1F5F9]">
+              Fleet Registry
             </h2>
-            <span className="px-2 py-0.5 rounded bg-[#252a36] text-[11px] text-[#c2c6d6] tabular-telemetry">
-              Showing {filteredUnits.length} of {units.length} units
+            <span className="text-[11px] font-medium text-[#A7B4C5] tabular-telemetry">
+              Showing {filteredUnits.length} of {units.length}
             </span>
           </div>
-          <span className="text-[11px] text-[#c2c6d6]">
-            Coordinates: Demonstration Seed Data (Not Live GPS)
+          <span className="text-[11px] text-[#A7B4C5]">
+            Coordinates: Predefined Station Seed Data (Not Live GPS)
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Unit Cards (<768px) */}
+        <div className="md:hidden flex flex-col gap-2.5 mt-3">
+          {filteredUnits.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#A7B4C5] bg-[#0D1726] border border-[#334155] rounded">
+              No response units match the active filters.
+            </div>
+          ) : (
+            filteredUnits.map((unit) => {
+              const assigned = getAssignedIncident(unit.id);
+              const isExpanded = Boolean(expandedUnits[unit.id]);
+              return (
+                <div
+                  key={unit.id}
+                  className="bg-[#111C2D] border border-[#334155] rounded p-3 flex flex-col gap-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-[#F1F5F9] tabular-telemetry">
+                          {unit.id}
+                        </span>
+                        <span
+                          className={`text-[11px] font-medium ${
+                            unit.status === 'Available' ? 'text-[#7CE0BF]' : 'text-[#A7B4C5]'
+                          }`}
+                        >
+                          {unit.status === 'Available' ? 'Ready' : 'Busy'}
+                        </span>
+                      </div>
+                      <div className="text-xs font-medium text-[#F1F5F9] mt-0.5 truncate">
+                        {getOrgName(unit.organizationID)}
+                      </div>
+                      <div className="text-[11px] text-[#A7B4C5] truncate">{unit.type}</div>
+                    </div>
+                    <UnitStatusBadge status={unit.status} />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => toggleUnitCard(unit.id)}
+                    aria-expanded={isExpanded}
+                    className="min-h-[44px] w-full px-3 rounded bg-[#1C2B40] border border-[#334155] text-xs font-medium text-[#A7B4C5] hover:text-[#F1F5F9] flex items-center justify-between gap-2"
+                  >
+                    <span>{isExpanded ? 'Hide Details' : 'Details & Status Control'}</span>
+                    {isExpanded ? (
+                      <ChevronUp className="w-4 h-4" strokeWidth={1.75} />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" strokeWidth={1.75} />
+                    )}
+                  </button>
+
+                  {isExpanded && (
+                    <div className="pt-2.5 border-t border-[#334155]/70 flex flex-col gap-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#A7B4C5]">Station Coords (Seed)</span>
+                        <span className="text-[#F1F5F9] tabular-telemetry">
+                          {unit.latitude.toFixed(4)}° N, {unit.longitude.toFixed(4)}° E
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#A7B4C5]">Assigned Incident</span>
+                        <span className="text-[#F1F5F9] font-medium tabular-telemetry">
+                          {assigned}
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label
+                          htmlFor={`mobile-unit-status-${unit.id}`}
+                          className="text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5]"
+                        >
+                          Update Status
+                        </label>
+                        <select
+                          id={`mobile-unit-status-${unit.id}`}
+                          aria-label={`Change status for ${unit.id}`}
+                          disabled={pendingUnitId === unit.id}
+                          value={unit.status}
+                          onChange={(e) =>
+                            handleStatusUpdate(unit.id, e.target.value as UnitStatus)
+                          }
+                          className="w-full h-11 px-3 bg-[#0D1726] border border-[#334155] rounded text-xs text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
+                        >
+                          {VALID_UNIT_STATUSES.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Tablet & Desktop Table (>=768px) */}
+        <div className="hidden md:block overflow-x-auto mt-2">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-[#424754] text-[11px] font-semibold uppercase tracking-wider text-[#c2c6d6]">
-                <th className="py-2.5 px-2">UNIT ID</th>
-                <th className="py-2.5 px-2">ORGANIZATION</th>
-                <th className="py-2.5 px-2">VEHICLE TYPE</th>
-                <th className="py-2.5 px-2">COORDINATES (DEMO)</th>
-                <th className="py-2.5 px-2">AVAILABILITY</th>
-                <th className="py-2.5 px-2">ASSIGNED INCIDENT</th>
-                <th className="py-2.5 px-2">STATUS</th>
-                <th className="py-2.5 px-2 text-right">CHANGE STATUS</th>
+              <tr className="bg-[#26374D] border-b border-[#334155] text-[11px] font-semibold uppercase tracking-wider text-[#A7B4C5]">
+                <th className="py-2.5 px-3">Unit ID</th>
+                <th className="py-2.5 px-3">Organization</th>
+                <th className="py-2.5 px-3">Vehicle Type</th>
+                <th className="py-2.5 px-3">Station Coords (Seed)</th>
+                <th className="py-2.5 px-3">Allocation</th>
+                <th className="py-2.5 px-3">Assigned Incident</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Update Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#252a36] text-xs">
+            <tbody className="divide-y divide-[#334155]/60 text-xs">
               {filteredUnits.map((unit) => {
                 const assigned = getAssignedIncident(unit.id);
                 return (
-                  <tr key={unit.id} className="hover:bg-[#1b1f2b] transition-colors">
-                    <td className="py-2.5 px-2 font-semibold text-[#adc6ff] tabular-telemetry">
+                  <tr key={unit.id} className="hover:bg-[#26374D]/50 transition-colors">
+                    <td className="py-2.5 px-3 font-semibold text-[#F1F5F9] tabular-telemetry">
                       {unit.id}
                     </td>
-                    <td className="py-2.5 px-2 text-[#dee2f2]">
+                    <td className="py-2.5 px-3 text-[#F1F5F9]">
                       {getOrgName(unit.organizationID)}
                     </td>
-                    <td className="py-2.5 px-2 text-[#c2c6d6]">{unit.type}</td>
-                    <td className="py-2.5 px-2 text-[#c2c6d6] tabular-telemetry">
+                    <td className="py-2.5 px-3 text-[#A7B4C5]">{unit.type}</td>
+                    <td className="py-2.5 px-3 text-[#A7B4C5] tabular-telemetry">
                       {unit.latitude.toFixed(4)}° N, {unit.longitude.toFixed(4)}° E
                     </td>
                     <td
-                      className={`py-2.5 px-2 font-semibold ${
-                        unit.status === 'Available' ? 'text-[#4edea3]' : 'text-[#ffb4ad]'
+                      className={`py-2.5 px-3 font-medium ${
+                        unit.status === 'Available' ? 'text-[#7CE0BF]' : 'text-[#A7B4C5]'
                       }`}
                     >
-                      {unit.status === 'Available' ? 'AVAILABLE' : 'BUSY'}
+                      {unit.status === 'Available' ? 'Ready' : 'Busy'}
                     </td>
-                    <td className="py-2.5 px-2 text-[#adc6ff] tabular-telemetry">
+                    <td className="py-2.5 px-3 text-[#F1F5F9] tabular-telemetry">
                       {assigned}
                     </td>
-                    <td className="py-2.5 px-2">
+                    <td className="py-2.5 px-3">
                       <UnitStatusBadge status={unit.status} />
                     </td>
-                    <td className="py-2.5 px-2 text-right">
+                    <td className="py-2.5 px-3 text-right">
                       <select
                         aria-label={`Change status for ${unit.id}`}
                         disabled={pendingUnitId === unit.id}
@@ -279,7 +386,7 @@ export function ResponseUnitsPage({
                         onChange={(e) =>
                           handleStatusUpdate(unit.id, e.target.value as UnitStatus)
                         }
-                        className="h-7 px-2 bg-[#090e19] border border-[#424754] rounded text-[11px] text-[#dee2f2] focus:outline-none focus:border-[#4d8eff]"
+                        className="h-9 xl:h-7 px-2 bg-[#0D1726] border border-[#334155] rounded text-[11px] text-[#F1F5F9] focus:outline-none focus:border-[#D97745]"
                       >
                         {VALID_UNIT_STATUSES.map((s) => (
                           <option key={s} value={s}>
@@ -293,7 +400,7 @@ export function ResponseUnitsPage({
               })}
               {filteredUnits.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-xs text-[#c2c6d6]">
+                  <td colSpan={8} className="py-8 text-center text-xs text-[#A7B4C5]">
                     No response units match the active filters.
                   </td>
                 </tr>
