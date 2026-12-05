@@ -130,3 +130,52 @@ export interface RouteGeometryInfo {
   geometry: [number, number][];
 }
 
+export interface AutoRouteSelection {
+  organizationID: number;
+  organizationName: string;
+  hasSelection: boolean;
+  selectedUnitID: string;
+  status: 'selected' | 'no_units' | 'no_route' | 'unavailable';
+  reason: string;
+  evaluatedCandidateCount: number;
+  route?: RouteGeometryInfo;
+}
+
+export interface CandidateRouteInfo {
+  ok: boolean;
+  routeName?: string;
+  distanceKm?: number;
+  estimatedMinutes?: number;
+  trafficLevel?: string;
+  geometry?: [number, number][];
+  error?: string;
+}
+
+export interface AutoRouteEvaluationResponse {
+  incident: Incident;
+  canDispatch: boolean;
+  mapboxConfigured: boolean;
+  errorMessage?: string;
+  requiredOrganizations: DispatchPlanRequirement[];
+  selections: AutoRouteSelection[];
+  candidateRoutes: Record<string, CandidateRouteInfo>;
+}
+
+export interface PreviewRouteOverlay {
+  unitID: string;
+  organizationID: number;
+  organizationName: string;
+  route: RouteGeometryInfo;
+}
+
+export const ORGANIZATION_ROUTE_COLORS: Record<number, { color: string; shortLabel: string }> = {
+  1: { color: '#ff7a59', shortLabel: 'Fire & Rescue' },
+  2: { color: '#4edea3', shortLabel: 'Ambulance' },
+  3: { color: '#4d8eff', shortLabel: 'Police' },
+  4: { color: '#fbbf24', shortLabel: 'Rescue Service' },
+};
+
+export function getOrganizationRouteColor(organizationID: number): string {
+  return ORGANIZATION_ROUTE_COLORS[organizationID]?.color ?? '#4edea3';
+}
+

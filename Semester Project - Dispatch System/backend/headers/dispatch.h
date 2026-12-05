@@ -96,4 +96,42 @@ bool commitDispatchTransaction(
     string &errorOut
 );
 
+struct CandidateRouteEvaluation
+{
+    int organizationID;
+    string unitID;
+    RouteResult routeResult;
+};
+
+struct OrgAutoRouteSelection
+{
+    int organizationID;
+    string organizationName;
+    bool hasSelection;
+    string selectedUnitID;
+    RouteResult selectedRoute;
+    string status; // "selected", "no_units", "no_route", "unavailable"
+    string reason;
+    int evaluatedCandidateCount;
+};
+
+struct AutoDispatchEvaluationResult
+{
+    bool foundIncident;
+    bool canDispatch;
+    string errorMessage;
+    int orgCount;
+    OrgAutoRouteSelection orgSelections[4];
+};
+
+AutoDispatchEvaluationResult selectFastestRoutesForIncident(
+    const Incident incidents[], int incidentCount,
+    const Organization organizations[], int organizationCount,
+    const ResponseUnit units[], int unitCount,
+    const DispatchRecord dispatches[], int dispatchCount,
+    const string &incidentID,
+    const DispatchAllocationRequest overrideAllocations[], int overrideCount,
+    const CandidateRouteEvaluation candidates[], int candidateCount
+);
+
 #endif

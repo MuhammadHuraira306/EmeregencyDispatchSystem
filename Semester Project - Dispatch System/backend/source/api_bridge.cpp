@@ -587,7 +587,7 @@ int main()
                 string rawJson = leg.get("mapboxJson").asString("");
                 if (id.empty() || rawJson.empty()) continue;
 
-                RouteResult rr = selectBestRouteFromJson(rawJson);
+                RouteResult rr = selectBestRouteFromJson(rawJson, true);
                 if (!rr.success || rr.route.geometry.size() < 2)
                     continue;
 
@@ -908,6 +908,164 @@ int main()
             << serializeState(incidents, incidentCount, organizations, organizationCount,
                               units, unitCount, dispatches, dispatchCount, mapboxConfigured)
             << "}\n";
+        cout << out.str();
+        return 0;
+    }
+
+    if (command == "evaluate_auto_routes")
+    {
+        string tokenOut;
+        string tokenErr;
+        if (!validatePublicMapboxToken(getenv("MAPBOX_TOKEN"), tokenOut, tokenErr))
+        {
+            printError(400, tokenErr + " No route was fabricated.");
+            return 0;
+        }
+
+        string incId = req.get("incidentId").asString("");
+        DispatchAllocationRequest overrides[4];
+        int overrideCount = parseAllocations(req.get("overrideAllocations"), overrides);
+
+        vector<CandidateRouteEvaluation> evals;
+        const JsonValue &candArr = req.get("candidates");
+        if (candArr.type == J_ARRAY)
+        {
+            for (const auto &item : candArr.arrVal)
+            {
+                if (item.type != J_OBJECT) continue;
+                int orgId = (int)item.get("organizationID").asNumber(0);
+                string unitId = item.get("unitID").asString("");
+                string rawJson = item.get("mapboxJson").asString("");
+                string fetchErr = item.get("fetchError").asString("");
+
+                CandidateRouteEvaluation ce;
+                ce.organizationID = orgId;
+                ce.unitID = unitId;
+                if (!fetchErr.empty())
+                {
+                    ce.routeResult = RouteResult{false, fetchErr, RouteOption{"", 0.0, "", 0.0}};
+                }
+                else
+                {
+                    ce.routeResult = selectBestRouteFromJson(rawJson, true);
+                }
+                evals.push_back(ce);
+            }
+        }
+
+        const CandidateRouteEvaluation *evalPtr = evals.empty() ? NULL : evals.data();
+        AutoDispatchEvaluationResult res = selectFastestRoutesForIncident(
+            incidents, incidentCount,
+            organizations, organizationCount,
+            units, unitCount,
+            dispatches, dispatchCount,
+            incId, overrides, overrideCount,
+            evalPtr, (int)evals.size());
+
+        if (!res.foundIncident)
+        {
+            printError(404, res.errorMessage);
+            return 0;
+        }
+
+        DispatchPlanResult plan = buildDispatchPlanForIncident(
+            incidents, incidentCount, organizations, organizationCount,
+            units, unitCount, dispatches, dispatchCount, incId);
+        int incIdx = findIncidentByID(incidents, incidentCount, incId);
+
+        ostringstream out;
+        out << "{\"ok\":true,\"evaluation\":{"
+            << "\"incident\":" << serializeIncident(incidents[incIdx]) << ","
+            << "\"canDispatch\":" << (res.canDispatch ? "true" : "false") << ","
+            << "\"mapboxConfigured\":" << (mapboxConfigured ? "true" : "false") << ",";
+        if (!res.errorMessage.empty())
+            out << "\"errorMessage\":" << jsonEscape(res.errorMessage) << ",";
+
+        // Include eligible units per org from buildDispatchPlanForIncident
+        out << "\"requiredOrganizations\":[";
+        bool firstOrg = true;
+        for (int i = 0; i < plan.requiredOrgCount; i++)
+        {
+            int orgIdx = findOrganizationByID(organizations, organizationCount, plan.requiredOrgIDs[i]);
+            if (orgIdx == -1 || !organizations[orgIdx].available)
+                continue;
+            if (!firstOrg) out << ",";
+            firstOrg = false;
+            out << "{\"organization\":" << serializeOrganization(organizations[orgIdx])
+                << ",\"eligibleUnits\":[";
+            for (int k = 0; k < plan.eligibleUnitCounts[i]; k++)
+            {
+                if (k > 0) out << ",";
+                out << serializeUnit(units[plan.eligibleUnitIndices[i][k]]);
+            }
+            out << "]}";
+        }
+        out << "],\"selections\":[";
+
+        for (int i = 0; i < res.orgCount; i++)
+        {
+            if (i > 0) out << ",";
+            const OrgAutoRouteSelection &s = res.orgSelections[i];
+            out << "{"
+                << "\"organizationID\":" << s.organizationID << ","
+                << "\"organizationName\":" << jsonEscape(s.organizationName) << ","
+                << "\"hasSelection\":" << (s.hasSelection ? "true" : "false") << ","
+                << "\"selectedUnitID\":" << jsonEscape(s.selectedUnitID) << ","
+                << "\"status\":" << jsonEscape(s.status) << ","
+                << "\"reason\":" << jsonEscape(s.reason) << ","
+                << "\"evaluatedCandidateCount\":" << s.evaluatedCandidateCount;
+            if (s.hasSelection)
+            {
+                const RouteOption &r = s.selectedRoute.route;
+                out << ",\"route\":{"
+                    << "\"routeName\":" << jsonEscape(r.name) << ","
+                    << "\"distanceKm\":" << jsonNumber(r.distanceKm) << ","
+                    << "\"estimatedMinutes\":" << jsonNumber(r.estimatedMinutes) << ","
+                    << "\"trafficLevel\":" << jsonEscape(r.trafficLevel) << ","
+                    << "\"geometry\":[";
+                for (size_t k = 0; k < r.geometry.size(); k++)
+                {
+                    if (k > 0) out << ",";
+                    out << "[" << jsonNumber(r.geometry[k].first)
+                        << "," << jsonNumber(r.geometry[k].second) << "]";
+                }
+                out << "]}";
+            }
+            out << "}";
+        }
+
+        // Also expose evaluated metrics per candidate unit for UI comparison labels
+        out << "],\"candidateRoutes\":{";
+        bool firstCand = true;
+        for (size_t c = 0; c < evals.size(); c++)
+        {
+            if (!firstCand) out << ",";
+            firstCand = false;
+            out << jsonEscape(evals[c].unitID) << ":{";
+            if (evals[c].routeResult.success && evals[c].routeResult.route.geometry.size() >= 2)
+            {
+                const RouteOption &r = evals[c].routeResult.route;
+                out << "\"ok\":true,"
+                    << "\"routeName\":" << jsonEscape(r.name) << ","
+                    << "\"distanceKm\":" << jsonNumber(r.distanceKm) << ","
+                    << "\"estimatedMinutes\":" << jsonNumber(r.estimatedMinutes) << ","
+                    << "\"trafficLevel\":" << jsonEscape(r.trafficLevel) << ","
+                    << "\"geometry\":[";
+                for (size_t k = 0; k < r.geometry.size(); k++)
+                {
+                    if (k > 0) out << ",";
+                    out << "[" << jsonNumber(r.geometry[k].first)
+                        << "," << jsonNumber(r.geometry[k].second) << "]";
+                }
+                out << "]";
+            }
+            else
+            {
+                out << "\"ok\":false,\"error\":" << jsonEscape(evals[c].routeResult.errorMessage);
+            }
+            out << "}";
+        }
+        out << "}}}\n";
         cout << out.str();
         return 0;
     }

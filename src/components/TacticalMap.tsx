@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Crosshair, Minus, Plus } from 'lucide-react';
+import { Crosshair, Loader2, Minus, Plus } from 'lucide-react';
 import {
+  getOrganizationRouteColor,
   hasFiniteGeoCoords as isValidCoordinates,
+  ORGANIZATION_ROUTE_COLORS,
   type DispatchRecord,
   type Incident,
+  type PreviewRouteOverlay,
   type ResponseUnit,
   type RouteGeometryInfo,
   type RouteLegRequest,
@@ -21,8 +24,9 @@ interface TacticalMapProps {
   onDetailsClick?: (incidentId: string) => void;
   heightClass?: string;
   compact?: boolean;
-  previewUnitIds?: string[];
-  onPreviewRoutesChange?: (routes: Record<string, RouteGeometryInfo>) => void;
+  previewRoutes?: PreviewRouteOverlay[];
+  isCalculatingRoutes?: boolean;
+  routeError?: string | null;
   onPickCoordinates?: (lon: number, lat: number) => void;
   pickedCoords?: { lon: number; lat: number } | null;
 }
@@ -48,8 +52,9 @@ export function TacticalMap({
   onDetailsClick,
   heightClass = 'h-[400px]',
   compact = false,
-  previewUnitIds = [],
-  onPreviewRoutesChange,
+  previewRoutes = [],
+  isCalculatingRoutes = false,
+  routeError = null,
   onPickCoordinates,
   pickedCoords = null,
 }: TacticalMapProps) {
@@ -58,13 +63,11 @@ export function TacticalMap({
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const onSelectRef = useRef(onSelectIncident);
   const onPickRef = useRef(onPickCoordinates);
-  const onPreviewRoutesRef = useRef(onPreviewRoutesChange);
 
   onSelectRef.current = onSelectIncident;
   onPickRef.current = onPickCoordinates;
-  onPreviewRoutesRef.current = onPreviewRoutesChange;
 
-  const [routeGeometries, setRouteGeometries] = useState<Record<string, RouteGeometryInfo>>({});
+  const [committedGeometries, setCommittedGeometries] = useState<Record<string, RouteGeometryInfo>>({});
   const [tilesLoadedCount, setTilesLoadedCount] = useState(0);
 
   const selectedIncident =
@@ -79,10 +82,9 @@ export function TacticalMap({
       )
     : [];
 
-  // Build route geometry requests for active committed dispatches & Dispatch Center previews
-  const routeLegs = useMemo<RouteLegRequest[]>(() => {
+  // Request road-following Mapbox geometries for committed active dispatches
+  const committedLegs = useMemo<RouteLegRequest[]>(() => {
     const legs: RouteLegRequest[] = [];
-
     for (const d of dispatches) {
       if (d.status === 'Cancelled' || d.status === 'Resolved') continue;
       if (
@@ -99,63 +101,35 @@ export function TacticalMap({
         destLat: d.destinationLatitude,
       });
     }
-
-    if (
-      selectedIncident &&
-      isValidCoordinates(selectedIncident.longitude, selectedIncident.latitude)
-    ) {
-      for (const unitId of previewUnitIds) {
-        const unit = units.find((u) => u.id === unitId);
-        if (!unit || !isValidCoordinates(unit.longitude, unit.latitude)) continue;
-        legs.push({
-          id: `preview-${unit.id}`,
-          originLon: unit.longitude,
-          originLat: unit.latitude,
-          destLon: selectedIncident.longitude,
-          destLat: selectedIncident.latitude,
-        });
-      }
-    }
-
     return legs;
-  }, [dispatches, previewUnitIds, selectedIncident, units]);
+  }, [dispatches]);
 
   const legsKey = useMemo(
     () =>
-      routeLegs
+      committedLegs
         .map(
           (l) =>
             `${l.id}:${l.originLon.toFixed(5)},${l.originLat.toFixed(5)}->${l.destLon.toFixed(5)},${l.destLat.toFixed(5)}`
         )
         .join('|'),
-    [routeLegs]
+    [committedLegs]
   );
 
-  // Fetch real Mapbox road-following geometries for active & preview legs
   useEffect(() => {
-    if (routeLegs.length === 0) {
-      setRouteGeometries({});
-      onPreviewRoutesRef.current?.({});
+    if (committedLegs.length === 0) {
+      setCommittedGeometries({});
       return;
     }
 
     let cancelled = false;
-    fetchRouteGeometries(routeLegs)
+    fetchRouteGeometries(committedLegs)
       .then((res) => {
         if (cancelled) return;
-        setRouteGeometries(res.routes);
-        const previewOnly: Record<string, RouteGeometryInfo> = {};
-        for (const [k, v] of Object.entries(res.routes)) {
-          if (k.startsWith('preview-')) {
-            previewOnly[k.slice('preview-'.length)] = v;
-          }
-        }
-        onPreviewRoutesRef.current?.(previewOnly);
+        setCommittedGeometries(res.routes);
       })
       .catch(() => {
         if (cancelled) return;
-        setRouteGeometries({});
-        onPreviewRoutesRef.current?.({});
+        setCommittedGeometries({});
       });
 
     return () => {
@@ -173,6 +147,9 @@ export function TacticalMap({
       zoom: 12,
       zoomControl: false,
       attributionControl: true,
+      zoomAnimation: false,
+      fadeAnimation: false,
+      markerZoomAnimation: false,
     });
 
     const tiles = L.tileLayer('/api/map/tiles/{z}/{x}/{y}', {
@@ -202,47 +179,73 @@ export function TacticalMap({
     layerGroupRef.current = layerGroup;
 
     const ro = new ResizeObserver(() => {
-      map.invalidateSize({ animate: false });
+      if (mapRef.current === map && el.isConnected) {
+        map.invalidateSize({ animate: false });
+      }
     });
     ro.observe(el);
 
     return () => {
       ro.disconnect();
-      map.remove();
       mapRef.current = null;
       layerGroupRef.current = null;
+      map.stop();
+      map.off();
+      map.remove();
     };
   }, []);
 
-  // Helper to fit map bounds cleanly around operational entities
+  const previewUnitIdSet = useMemo(
+    () => new Set(previewRoutes.map((p) => p.unitID)),
+    [previewRoutes]
+  );
+
+  const previewByUnitId = useMemo(() => {
+    const map = new Map<string, PreviewRouteOverlay>();
+    for (const p of previewRoutes) {
+      map.set(p.unitID, p);
+    }
+    return map;
+  }, [previewRoutes]);
+
+  // Fit bounds around incident, active/previewed units, and full GeoJSON route geometry
   function fitMapToContext(map: L.Map) {
     const points: [number, number][] = [];
 
     if (pickedCoords && isValidCoordinates(pickedCoords.lon, pickedCoords.lat)) {
-      map.setView([pickedCoords.lat, pickedCoords.lon], 13, { animate: true });
+      map.setView([pickedCoords.lat, pickedCoords.lon], 13, { animate: false });
       return;
     }
 
-    if (
+    if (previewRoutes.length > 0 && selectedIncident && isValidCoordinates(selectedIncident.longitude, selectedIncident.latitude)) {
+      points.push([selectedIncident.latitude, selectedIncident.longitude]);
+      for (const p of previewRoutes) {
+        const u = units.find((unit) => unit.id === p.unitID);
+        if (u && isValidCoordinates(u.longitude, u.latitude)) {
+          points.push([u.latitude, u.longitude]);
+        }
+        if (p.route.geometry.length >= 2) {
+          for (const [lon, lat] of p.route.geometry) {
+            if (isValidCoordinates(lon, lat)) points.push([lat, lon]);
+          }
+        }
+      }
+    } else if (
       compact &&
       selectedIncident &&
       isValidCoordinates(selectedIncident.longitude, selectedIncident.latitude)
     ) {
       points.push([selectedIncident.latitude, selectedIncident.longitude]);
-      for (const uId of previewUnitIds) {
-        const u = units.find((unit) => unit.id === uId);
-        if (u && isValidCoordinates(u.longitude, u.latitude)) {
-          points.push([u.latitude, u.longitude]);
-        }
-      }
       for (const d of activeDispatchesForSelected) {
         if (isValidCoordinates(d.originLongitude, d.originLatitude)) {
           points.push([d.originLatitude, d.originLongitude]);
         }
-      }
-      if (points.length === 1) {
-        map.setView(points[0], 13, { animate: false });
-        return;
+        const route = committedGeometries[`dispatch-${d.dispatchID}`];
+        if (route && route.geometry.length >= 2) {
+          for (const [lon, lat] of route.geometry) {
+            if (isValidCoordinates(lon, lat)) points.push([lat, lon]);
+          }
+        }
       }
     } else {
       for (const inc of incidents) {
@@ -255,11 +258,20 @@ export function TacticalMap({
           points.push([u.latitude, u.longitude]);
         }
       }
+      for (const d of dispatches) {
+        if (d.status === 'Cancelled' || d.status === 'Resolved') continue;
+        const route = committedGeometries[`dispatch-${d.dispatchID}`];
+        if (route && route.geometry.length >= 2) {
+          for (const [lon, lat] of route.geometry) {
+            if (isValidCoordinates(lon, lat)) points.push([lat, lon]);
+          }
+        }
+      }
     }
 
     if (points.length >= 2) {
       map.fitBounds(L.latLngBounds(points), {
-        padding: [36, 36],
+        padding: [42, 42],
         maxZoom: 14,
         animate: false,
       });
@@ -270,7 +282,7 @@ export function TacticalMap({
     }
   }
 
-  // Render markers, routes, and picked pin whenever data or route geometries change
+  // Render routes & markers whenever data updates
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
@@ -278,91 +290,121 @@ export function TacticalMap({
 
     group.clearLayers();
 
-    // 1. Committed active dispatch road-following polylines (from Mapbox GeoJSON)
+    // 1. Committed active dispatch road-following GeoJSON polylines (org-colored)
     for (const d of dispatches) {
       if (d.status === 'Cancelled' || d.status === 'Resolved') continue;
-      const route = routeGeometries[`dispatch-${d.dispatchID}`];
-      if (route && route.geometry.length >= 2) {
-        const latLngs: [number, number][] = route.geometry.map(([lon, lat]) => [lat, lon]);
-        const line = L.polyline(latLngs, {
-          color: '#4edea3',
+      const route = committedGeometries[`dispatch-${d.dispatchID}`];
+      if (!route || route.geometry.length < 2) continue;
+
+      const color = getOrganizationRouteColor(d.organizationID);
+      const latLngs: [number, number][] = route.geometry.map(([lon, lat]) => [lat, lon]);
+      const line = L.polyline(latLngs, {
+        color,
+        weight: 4,
+        opacity: 0.92,
+      });
+      line.bindTooltip(
+        `${escapeHtml(d.organizationName)} · ${escapeHtml(d.unitID)} (${escapeHtml(d.dispatchID)}) · ${d.estimatedMinutes.toFixed(1)} min · ${d.distanceKm.toFixed(2)} km`,
+        { sticky: true, className: 'r360-map-tooltip' }
+      );
+      line.addTo(group);
+    }
+
+    // 2. Auto-evaluated / preview road-following GeoJSON polylines (org-colored)
+    if (selectedIncident) {
+      for (const preview of previewRoutes) {
+        if (!preview.route || preview.route.geometry.length < 2) continue;
+        const color = getOrganizationRouteColor(preview.organizationID);
+        const latLngs: [number, number][] = preview.route.geometry.map(([lon, lat]) => [lat, lon]);
+
+        // Outer halo for visual separation on overlapping road segments
+        L.polyline(latLngs, {
+          color: '#090e19',
+          weight: 7,
+          opacity: 0.65,
+        }).addTo(group);
+
+        const previewLine = L.polyline(latLngs, {
+          color,
           weight: 4,
-          opacity: 0.9,
+          opacity: 0.96,
         });
-        line.bindTooltip(
-          `${escapeHtml(d.dispatchID)} · ${escapeHtml(d.unitID)} · ${d.distanceKm.toFixed(2)} km · ${d.estimatedMinutes.toFixed(1)} min`,
+        previewLine.bindTooltip(
+          `${escapeHtml(preview.organizationName)} · ${escapeHtml(preview.unitID)} → ${escapeHtml(selectedIncident.id)} · ${preview.route.estimatedMinutes.toFixed(1)} min · ${preview.route.distanceKm.toFixed(2)} km`,
           { sticky: true, className: 'r360-map-tooltip' }
         );
-        line.addTo(group);
+        previewLine.addTo(group);
       }
     }
 
-    // 2. Dispatch Center preview road-following polylines (from Mapbox GeoJSON)
-    if (selectedIncident) {
-      for (const unitId of previewUnitIds) {
-        const route = routeGeometries[`preview-${unitId}`];
-        if (route && route.geometry.length >= 2) {
-          const latLngs: [number, number][] = route.geometry.map(([lon, lat]) => [lat, lon]);
-          const previewLine = L.polyline(latLngs, {
-            color: '#4d8eff',
-            weight: 3.5,
-            dashArray: '8 6',
-            opacity: 0.95,
-          });
-          previewLine.bindTooltip(
-            `Preview ${escapeHtml(unitId)} → ${escapeHtml(selectedIncident.id)}: ${route.distanceKm.toFixed(2)} km · ${route.estimatedMinutes.toFixed(1)} min`,
-            { sticky: true, className: 'r360-map-tooltip' }
-          );
-          previewLine.addTo(group);
-        }
-      }
-    }
-
-    // 3. Response unit markers
+    // 3. Response unit markers (show ETA on previewed or dispatched units)
     for (const unit of units) {
       if (!isValidCoordinates(unit.longitude, unit.latitude)) continue;
-      const isPreview = previewUnitIds.includes(unit.id);
-      const color =
-        unit.status === 'Available'
-          ? '#4edea3'
-          : unit.status === 'Dispatched' || unit.status === 'Responding'
-          ? '#4d8eff'
-          : '#8c909f';
+      const preview = previewByUnitId.get(unit.id);
+      const activeDispatch = activeDispatchesForSelected.find((d) => d.unitID === unit.id);
+      const isHighlighted = Boolean(preview || activeDispatch);
+      const orgColor = getOrganizationRouteColor(unit.organizationID);
+
+      const dotColor = preview
+        ? orgColor
+        : activeDispatch
+        ? orgColor
+        : unit.status === 'Available'
+        ? '#4edea3'
+        : unit.status === 'Dispatched' || unit.status === 'Responding'
+        ? '#4d8eff'
+        : '#8c909f';
+
+      const etaText = preview
+        ? ` · ${preview.route.estimatedMinutes.toFixed(1)}m`
+        : activeDispatch
+        ? ` · ${activeDispatch.estimatedMinutes.toFixed(1)}m`
+        : '';
+
+      const labelText = `${unit.id}${etaText}`;
+      const iconWidth = Math.max(76, labelText.length * 7 + 26);
 
       const icon = L.divIcon({
         className: 'r360-div-icon',
-        iconSize: [74, 22],
+        iconSize: [iconWidth, 22],
         iconAnchor: [7, 11],
         html: `
           <div style="display:flex;align-items:center;gap:4px;pointer-events:auto;">
             <span style="
               width:12px;height:12px;border-radius:9999px;
-              background:${color};
+              background:${dotColor};
               border:2px solid #090e19;
-              box-shadow:${isPreview ? '0 0 0 4px rgba(77,142,255,0.35)' : '0 1px 4px rgba(0,0,0,0.6)'};
+              box-shadow:${isHighlighted ? `0 0 0 3px ${orgColor}55` : '0 1px 4px rgba(0,0,0,0.6)'};
               flex-shrink:0;
             "></span>
             <span style="
-              background:rgba(9,14,25,0.88);
-              border:1px solid ${isPreview ? '#4d8eff' : '#424754'};
+              background:rgba(9,14,25,0.92);
+              border:1px solid ${isHighlighted ? orgColor : '#424754'};
               color:#dee2f2;
               font-family:'IBM Plex Sans',monospace;
               font-size:10px;
               font-weight:600;
               line-height:1;
-              padding:2px 4px;
+              padding:2px 5px;
               border-radius:3px;
               white-space:nowrap;
-            ">${escapeHtml(unit.id)}</span>
+            ">${escapeHtml(labelText)}</span>
           </div>
         `,
       });
 
-      const marker = L.marker([unit.latitude, unit.longitude], { icon });
-      marker.bindTooltip(
-        `${escapeHtml(unit.id)} · ${escapeHtml(unit.type)} (${escapeHtml(unit.status)})`,
-        { direction: 'top', offset: [0, -8], className: 'r360-map-tooltip' }
-      );
+      const marker = L.marker([unit.latitude, unit.longitude], {
+        icon,
+        zIndexOffset: isHighlighted ? 400 : 100,
+      });
+      const tooltipDetails = preview
+        ? `${escapeHtml(unit.id)} (${escapeHtml(preview.organizationName)}) · ${preview.route.estimatedMinutes.toFixed(1)} min · ${preview.route.distanceKm.toFixed(2)} km`
+        : `${escapeHtml(unit.id)} · ${escapeHtml(unit.type)} (${escapeHtml(unit.status)})`;
+      marker.bindTooltip(tooltipDetails, {
+        direction: 'top',
+        offset: [0, -8],
+        className: 'r360-map-tooltip',
+      });
       marker.addTo(group);
     }
 
@@ -379,8 +421,8 @@ export function TacticalMap({
 
       const icon = L.divIcon({
         className: 'r360-div-icon',
-        iconSize: [72, 34],
-        iconAnchor: [36, 12],
+        iconSize: [74, 34],
+        iconAnchor: [37, 12],
         html: `
           <div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;">
             <div style="
@@ -411,7 +453,10 @@ export function TacticalMap({
         `,
       });
 
-      const marker = L.marker([inc.latitude, inc.longitude], { icon, zIndexOffset: isSelected ? 500 : 200 });
+      const marker = L.marker([inc.latitude, inc.longitude], {
+        icon,
+        zIndexOffset: isSelected ? 600 : 200,
+      });
       marker.bindTooltip(
         `${escapeHtml(inc.id)} · ${escapeHtml(inc.type)} · ${escapeHtml(inc.location)} (${escapeHtml(inc.priority)})`,
         { direction: 'top', offset: [0, -10], className: 'r360-map-tooltip' }
@@ -439,39 +484,73 @@ export function TacticalMap({
           </div>
         `,
       });
-      L.marker([pickedCoords.lat, pickedCoords.lon], { icon: pinIcon, zIndexOffset: 700 }).addTo(group);
+      L.marker([pickedCoords.lat, pickedCoords.lon], { icon: pinIcon, zIndexOffset: 700 }).addTo(
+        group
+      );
     }
-  }, [dispatches, incidents, pickedCoords, previewUnitIds, routeGeometries, selectedIncident, units]);
+  }, [
+    activeDispatchesForSelected,
+    committedGeometries,
+    dispatches,
+    incidents,
+    pickedCoords,
+    previewByUnitId,
+    previewRoutes,
+    previewUnitIdSet,
+    selectedIncident,
+    units,
+  ]);
 
-  // Refit map when selected incident or context changes
-  const boundsContextKey = `${compact ? 'c' : 'f'}:${selectedIncident?.id ?? ''}:${incidents.length}:${previewUnitIds.join(',')}`;
+  const previewRoutesKey = useMemo(
+    () =>
+      previewRoutes
+        .map((p) => `${p.organizationID}:${p.unitID}:${p.route.geometry.length}`)
+        .join('|'),
+    [previewRoutes]
+  );
+
+  // Refit map when incident, preview routes, or committed routes change
+  const boundsContextKey = `${compact ? 'c' : 'f'}:${selectedIncident?.id ?? ''}:${incidents.length}:${previewRoutesKey}:${Object.keys(committedGeometries).length}`;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     fitMapToContext(map);
   }, [boundsContextKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const activeRouteCount = Object.keys(routeGeometries).length;
+  const activeRouteCount = previewRoutes.length + Object.keys(committedGeometries).length;
 
   return (
     <div
       className="w-full bg-[#090e19] border border-[#424754] rounded overflow-hidden select-none flex flex-col"
       data-testid="tactical-map"
       data-tiles-loaded={tilesLoadedCount}
+      data-preview-routes={previewRoutes.length}
     >
       <div className={`relative isolate w-full ${heightClass} overflow-hidden`}>
-        {/* Top-left coordinate & live map label */}
-        <div className="absolute top-2.5 left-2.5 z-[500] flex flex-wrap items-center gap-2 pointer-events-none">
+        {/* Top-left coordinate, live map label & route calculation status */}
+        <div className="absolute top-2.5 left-2.5 right-12 z-[500] flex flex-wrap items-center gap-2 pointer-events-none">
           <span className="px-2 py-1 rounded bg-[#171b27]/95 border border-[#424754] text-[11px] font-medium text-[#c2c6d6] tabular-telemetry">
             {pickedCoords && isValidCoordinates(pickedCoords.lon, pickedCoords.lat)
               ? `${pickedCoords.lat.toFixed(4)}° N, ${pickedCoords.lon.toFixed(4)}° E`
-              : selectedIncident && isValidCoordinates(selectedIncident.longitude, selectedIncident.latitude)
+              : selectedIncident &&
+                isValidCoordinates(selectedIncident.longitude, selectedIncident.latitude)
               ? `${selectedIncident.latitude.toFixed(4)}° N, ${selectedIncident.longitude.toFixed(4)}° E`
               : '33.6844° N, 73.0479° E'}
           </span>
           {!compact && (
             <span className="px-2 py-1 rounded bg-[#171b27]/95 border border-[#424754] text-[11px] font-medium text-[#adc6ff]">
               ISLAMABAD · LIVE STREET MAP{activeRouteCount > 0 ? ` · ${activeRouteCount} ROUTES` : ''}
+            </span>
+          )}
+          {isCalculatingRoutes && (
+            <span className="px-2.5 py-1 rounded bg-[#171b27]/95 border border-[#4d8eff] text-[11px] font-semibold text-[#adc6ff] flex items-center gap-1.5">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              <span>Calculating fastest Mapbox routes...</span>
+            </span>
+          )}
+          {routeError && !isCalculatingRoutes && (
+            <span className="px-2.5 py-1 rounded bg-[#a40217]/90 border border-[#ffb4ad]/60 text-[11px] font-semibold text-[#dee2f2]">
+              {routeError}
             </span>
           )}
         </div>
@@ -532,7 +611,9 @@ export function TacticalMap({
               </span>
               <span className="text-[11px] text-[#c2c6d6]">
                 {activeDispatchesForSelected.length > 0
-                  ? `Units: ${activeDispatchesForSelected.map((d) => d.unitID).join(', ')}`
+                  ? `Dispatched: ${activeDispatchesForSelected.map((d) => d.unitID).join(', ')}`
+                  : previewRoutes.length > 0
+                  ? `Previewing: ${previewRoutes.map((p) => `${p.unitID} (${p.route.estimatedMinutes.toFixed(1)}m)`).join(', ')}`
                   : 'Unassigned'}
               </span>
             </div>
@@ -565,22 +646,18 @@ export function TacticalMap({
         </div>
       )}
 
-      {!compact && (
-        <div className="border-t border-[#252a36] bg-[#090e19] px-3 py-1.5 flex flex-wrap items-center gap-4 text-[11px] text-[#c2c6d6]">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#ffb4ad]" />
-            High / Critical Incident
+      {/* Organization route color legend */}
+      <div className="border-t border-[#252a36] bg-[#090e19] px-3 py-1.5 flex flex-wrap items-center gap-4 text-[11px] text-[#c2c6d6]">
+        {Object.entries(ORGANIZATION_ROUTE_COLORS).map(([orgId, info]) => (
+          <span key={orgId} className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-1 rounded-sm" style={{ backgroundColor: info.color }} />
+            <span>{info.shortLabel} Route</span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#4edea3]" />
-            Available Unit / Committed Route
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#4d8eff]" />
-            Dispatched Unit / Preview Route
-          </span>
-        </div>
-      )}
+        ))}
+        <span className="inline-flex items-center gap-1.5 ml-auto text-[10px] text-[#8c909f]">
+          Station Coordinates: Demo Data · Routes: Live Mapbox Traffic
+        </span>
+      </div>
     </div>
   );
 }

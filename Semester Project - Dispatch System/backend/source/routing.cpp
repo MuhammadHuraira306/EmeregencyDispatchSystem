@@ -239,7 +239,68 @@ namespace
     vector<pair<double, double>> extractRouteGeometry(const string &routeObject)
     {
         vector<pair<double, double>> points;
-        size_t geomPos = routeObject.find("\"geometry\"");
+
+        // Locate top-level "geometry" key (braceDepth == 1, bracketDepth == 0)
+        size_t geomPos = string::npos;
+        bool inString = false;
+        bool escaped = false;
+        int braceDepth = 0;
+        int bracketDepth = 0;
+        for (size_t i = 0; i < routeObject.size(); i++)
+        {
+            char ch = routeObject[i];
+            if (inString)
+            {
+                if (escaped) escaped = false;
+                else if (ch == '\\') escaped = true;
+                else if (ch == '"') inString = false;
+                continue;
+            }
+            if (ch == '"')
+            {
+                if (braceDepth == 1 && bracketDepth == 0)
+                {
+                    size_t j = i + 1;
+                    string key;
+                    bool closed = false;
+                    while (j < routeObject.size())
+                    {
+                        if (routeObject[j] == '\\' && j + 1 < routeObject.size())
+                        {
+                            key += routeObject[j + 1];
+                            j += 2;
+                        }
+                        else if (routeObject[j] == '"')
+                        {
+                            closed = true;
+                            j++;
+                            break;
+                        }
+                        else
+                        {
+                            key += routeObject[j++];
+                        }
+                    }
+                    if (closed && key == "geometry")
+                    {
+                        geomPos = j;
+                        break;
+                    }
+                    if (closed)
+                    {
+                        i = j - 1;
+                        continue;
+                    }
+                }
+                inString = true;
+                continue;
+            }
+            if (ch == '{') braceDepth++;
+            else if (ch == '}') braceDepth--;
+            else if (ch == '[') bracketDepth++;
+            else if (ch == ']') bracketDepth--;
+        }
+
         if (geomPos == string::npos)
             return points;
 
@@ -273,8 +334,12 @@ namespace
                         {
                             double lon = stod(pairText.substr(0, comma));
                             double lat = stod(pairText.substr(comma + 1));
-                            if (isfinite(lon) && isfinite(lat))
+                            if (isfinite(lon) && isfinite(lat) &&
+                                lon >= -180.0 && lon <= 180.0 &&
+                                lat >= -90.0 && lat <= 90.0)
+                            {
                                 points.push_back(make_pair(lon, lat));
+                            }
                         }
                         catch (...)
                         {
@@ -449,20 +514,41 @@ bool parseMapboxDirectionsJson(const string &json, vector<RouteOption> &routesOu
     return true;
 }
 
-RouteResult selectBestRouteFromJson(const string &mapboxJson)
+RouteResult selectBestRouteFromJson(const string &mapboxJson, bool requireGeometry)
 {
     vector<RouteOption> routes;
     string errorMessage;
     if (!parseMapboxDirectionsJson(mapboxJson, routes, errorMessage))
         return RouteResult{false, errorMessage, RouteOption{"", 0.0, "", 0.0}};
 
-    RouteOption best = routes[0];
-    for (size_t i = 1; i < routes.size(); i++)
+    int bestIdx = -1;
+    for (int i = 0; i < (int)routes.size(); i++)
     {
-        if (routes[i].estimatedMinutes < best.estimatedMinutes)
-            best = routes[i];
+        if (requireGeometry && routes[i].geometry.size() < 2)
+            continue;
+        if (!isfinite(routes[i].estimatedMinutes) || routes[i].estimatedMinutes < 0.0 ||
+            !isfinite(routes[i].distanceKm) || routes[i].distanceKm < 0.0)
+        {
+            continue;
+        }
+        if (bestIdx == -1 ||
+            routes[i].estimatedMinutes < routes[bestIdx].estimatedMinutes ||
+            (routes[i].estimatedMinutes == routes[bestIdx].estimatedMinutes &&
+             routes[i].distanceKm < routes[bestIdx].distanceKm))
+        {
+            bestIdx = i;
+        }
     }
-    return RouteResult{true, "", best};
+
+    if (bestIdx == -1)
+    {
+        string msg = requireGeometry
+                         ? "Mapbox did not return a valid GeoJSON road geometry for this route."
+                         : "Mapbox responded, but no valid route metrics were returned.";
+        return RouteResult{false, msg, RouteOption{"", 0.0, "", 0.0}};
+    }
+
+    return RouteResult{true, "", routes[bestIdx]};
 }
 
 void testMapboxConnection()
@@ -527,7 +613,7 @@ RouteResult chooseBestRoute(double originLongitude, double originLatitude,
                 << destinationLongitude << "," << destinationLatitude;
 
     string path = "/directions/v5/mapbox/driving-traffic/" + coordinates.str() +
-                  "?alternatives=true&overview=false&access_token=" + token;
+                  "?alternatives=true&overview=full&geometries=geojson&access_token=" + token;
 
     cout << "\nRequesting routes from Mapbox...\n";
     string response;

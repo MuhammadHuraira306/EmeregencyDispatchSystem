@@ -30,6 +30,6 @@ void testMapboxConnection();
 // Portable C++ route validation & fastest-route selection from Mapbox JSON
 bool validatePublicMapboxToken(const char *rawToken, string &tokenOut, string &errorOut);
 bool parseMapboxDirectionsJson(const string &json, vector<RouteOption> &routesOut, string &errorOut);
-RouteResult selectBestRouteFromJson(const string &mapboxJson);
+RouteResult selectBestRouteFromJson(const string &mapboxJson, bool requireGeometry = false);
 
 #endif

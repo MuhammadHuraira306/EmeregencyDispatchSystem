@@ -36,6 +36,7 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [autoDispatchPromptId, setAutoDispatchPromptId] = useState<string | null>(null);
 
   const loadState = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -72,6 +73,8 @@ export function App() {
     const res = await createIncident(input);
     setState(res.state);
     setSelectedIncidentId(res.incident.id);
+    setAutoDispatchPromptId(res.incident.id);
+    setActivePage('dispatch-center');
   }
 
   async function handleUpdateIncidentStatus(incidentId: string, status: IncidentStatus) {
@@ -221,9 +224,14 @@ export function App() {
                   units={state.units}
                   dispatches={state.dispatches}
                   selectedIncidentId={selectedIncidentId}
-                  onSelectIncident={setSelectedIncidentId}
+                  onSelectIncident={(id) => {
+                    setAutoDispatchPromptId(null);
+                    setSelectedIncidentId(id);
+                  }}
                   onExecuteDispatch={handleExecuteDispatch}
+                  onRefreshState={() => loadState(true)}
                   onTestMapbox={testMapboxConnection}
+                  justRegisteredIncidentId={autoDispatchPromptId}
                 />
               )}
             </>

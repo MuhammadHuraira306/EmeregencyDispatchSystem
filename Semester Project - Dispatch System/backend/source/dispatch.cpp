@@ -755,3 +755,250 @@ void displayDispatches(const DispatchRecord dispatches[], int dispatchCount)
         cout << "--------------------------------------\n";
     }
 }
+
+AutoDispatchEvaluationResult selectFastestRoutesForIncident(
+    const Incident incidents[], int incidentCount,
+    const Organization organizations[], int organizationCount,
+    const ResponseUnit units[], int unitCount,
+    const DispatchRecord dispatches[], int dispatchCount,
+    const string &incidentID,
+    const DispatchAllocationRequest overrideAllocations[], int overrideCount,
+    const CandidateRouteEvaluation candidates[], int candidateCount)
+{
+    AutoDispatchEvaluationResult out = {};
+    out.foundIncident = false;
+    out.canDispatch = false;
+    out.orgCount = 0;
+
+    int incidentIndex = findIncidentByID(incidents, incidentCount, incidentID);
+    if (incidentIndex == -1)
+    {
+        out.errorMessage = "Incident not found.";
+        return out;
+    }
+    out.foundIncident = true;
+
+    const Incident &inc = incidents[incidentIndex];
+    if (inc.status == "Resolved" || inc.status == "Cancelled")
+    {
+        out.errorMessage = "This incident is already " + inc.status + " and cannot be dispatched.";
+        return out;
+    }
+    if (inc.status == "Dispatched" || inc.status == "Responding")
+    {
+        out.errorMessage = "This incident is already " + inc.status + ". A new dispatch cannot be created.";
+        return out;
+    }
+    if (hasActiveDispatchForIncidentRecord(dispatches, dispatchCount, inc.id))
+    {
+        out.errorMessage = "An active dispatch record already exists for this incident.";
+        return out;
+    }
+    if (!validCoordinates(inc.longitude, inc.latitude))
+    {
+        out.errorMessage = "The incident has invalid coordinates. Valid longitude (-180..180) and latitude (-90..90) are required.";
+        return out;
+    }
+
+    int reqOrgIDs[4];
+    int reqCount = getRequiredOrganizationIDsForType(inc.type, reqOrgIDs);
+    if (reqCount == 0)
+    {
+        out.errorMessage = "Incident type is not recognized by automatic dispatch rules (supported: Fire, Accident, Medical, Collapse, Rescue, Flood).";
+        return out;
+    }
+
+    out.orgCount = reqCount;
+    string chosenUnitIds[4];
+    int chosenCount = 0;
+    bool allMatched = true;
+
+    for (int i = 0; i < reqCount; i++)
+    {
+        int orgId = reqOrgIDs[i];
+        int orgIndex = findOrganizationByID(organizations, organizationCount, orgId);
+        OrgAutoRouteSelection &sel = out.orgSelections[i];
+        sel.organizationID = orgId;
+        sel.organizationName = (orgIndex != -1) ? organizations[orgIndex].name : ("Org #" + to_string(orgId));
+        sel.hasSelection = false;
+        sel.evaluatedCandidateCount = 0;
+
+        if (orgIndex == -1 || !organizations[orgIndex].available)
+        {
+            sel.status = "unavailable";
+            sel.reason = "Required organization " + sel.organizationName + " is unavailable.";
+            allMatched = false;
+            continue;
+        }
+
+        // Collect all eligible units for this org not already assigned to another org in this evaluation
+        int eligibleIndices[MAX_UNITS];
+        int eligibleCount = 0;
+        for (int u = 0; u < unitCount; u++)
+        {
+            if (units[u].organizationID != orgId ||
+                units[u].status != "Available" ||
+                hasActiveDispatchForUnitRecord(dispatches, dispatchCount, units[u].id) ||
+                !validCoordinates(units[u].longitude, units[u].latitude))
+            {
+                continue;
+            }
+            bool alreadyChosen = false;
+            for (int c = 0; c < chosenCount; c++)
+            {
+                if (chosenUnitIds[c] == units[u].id)
+                {
+                    alreadyChosen = true;
+                    break;
+                }
+            }
+            if (!alreadyChosen)
+            {
+                eligibleIndices[eligibleCount++] = u;
+            }
+        }
+
+        if (eligibleCount == 0)
+        {
+            sel.status = "no_units";
+            sel.reason = "No available unit with valid coordinates for " + sel.organizationName + ".";
+            allMatched = false;
+            continue;
+        }
+
+        // Check if operator requested a specific eligible unit override for this organization
+        string requestedUnitId;
+        for (int o = 0; o < overrideCount; o++)
+        {
+            if (overrideAllocations[o].organizationID == orgId && !overrideAllocations[o].unitID.empty())
+            {
+                requestedUnitId = overrideAllocations[o].unitID;
+                break;
+            }
+        }
+
+        int bestCandidateIndex = -1;
+        string lastError;
+        bool requestedWasFound = false;
+
+        for (int e = 0; e < eligibleCount; e++)
+        {
+            const ResponseUnit &u = units[eligibleIndices[e]];
+            if (!requestedUnitId.empty() && u.id != requestedUnitId)
+                continue;
+
+            requestedWasFound = true;
+            for (int c = 0; c < candidateCount; c++)
+            {
+                if (candidates[c].unitID == u.id && candidates[c].organizationID == orgId)
+                {
+                    sel.evaluatedCandidateCount++;
+                    const RouteResult &rr = candidates[c].routeResult;
+                    if (!rr.success || rr.route.geometry.size() < 2 ||
+                        !isfinite(rr.route.estimatedMinutes) || rr.route.estimatedMinutes < 0.0 ||
+                        !isfinite(rr.route.distanceKm) || rr.route.distanceKm < 0.0)
+                    {
+                        if (!rr.errorMessage.empty())
+                            lastError = rr.errorMessage;
+                        continue;
+                    }
+
+                    if (bestCandidateIndex == -1)
+                    {
+                        bestCandidateIndex = c;
+                    }
+                    else
+                    {
+                        const RouteOption &curBest = candidates[bestCandidateIndex].routeResult.route;
+                        if (rr.route.estimatedMinutes < curBest.estimatedMinutes ||
+                            (rr.route.estimatedMinutes == curBest.estimatedMinutes &&
+                             rr.route.distanceKm < curBest.distanceKm))
+                        {
+                            bestCandidateIndex = c;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!requestedUnitId.empty() && !requestedWasFound)
+        {
+            // Requested unit became unavailable; re-evaluate all eligible units automatically
+            requestedUnitId.clear();
+            for (int e = 0; e < eligibleCount; e++)
+            {
+                const ResponseUnit &u = units[eligibleIndices[e]];
+                for (int c = 0; c < candidateCount; c++)
+                {
+                    if (candidates[c].unitID == u.id && candidates[c].organizationID == orgId)
+                    {
+                        sel.evaluatedCandidateCount++;
+                        const RouteResult &rr = candidates[c].routeResult;
+                        if (!rr.success || rr.route.geometry.size() < 2 ||
+                            !isfinite(rr.route.estimatedMinutes) || rr.route.estimatedMinutes < 0.0)
+                        {
+                            if (!rr.errorMessage.empty())
+                                lastError = rr.errorMessage;
+                            continue;
+                        }
+                        if (bestCandidateIndex == -1 ||
+                            rr.route.estimatedMinutes < candidates[bestCandidateIndex].routeResult.route.estimatedMinutes ||
+                            (rr.route.estimatedMinutes == candidates[bestCandidateIndex].routeResult.route.estimatedMinutes &&
+                             rr.route.distanceKm < candidates[bestCandidateIndex].routeResult.route.distanceKm))
+                        {
+                            bestCandidateIndex = c;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (bestCandidateIndex == -1)
+        {
+            sel.status = "no_route";
+            sel.reason = lastError.empty()
+                             ? ("No valid traffic-aware road route returned for " + sel.organizationName + ".")
+                             : lastError;
+            allMatched = false;
+            continue;
+        }
+
+        sel.hasSelection = true;
+        sel.selectedUnitID = candidates[bestCandidateIndex].unitID;
+        sel.selectedRoute = candidates[bestCandidateIndex].routeResult;
+        sel.status = "selected";
+
+        ostringstream reasonMsg;
+        reasonMsg << fixed << setprecision(1);
+        if (!requestedUnitId.empty())
+        {
+            reasonMsg << "Operator selected " << sel.selectedUnitID << " ("
+                      << sel.selectedRoute.route.estimatedMinutes << " min via "
+                      << sel.selectedRoute.route.name << ")";
+        }
+        else
+        {
+            reasonMsg << "Lowest travel time among " << sel.evaluatedCandidateCount
+                      << " available unit" << (sel.evaluatedCandidateCount == 1 ? "" : "s")
+                      << " (" << sel.selectedRoute.route.estimatedMinutes << " min via "
+                      << sel.selectedRoute.route.name << ")";
+        }
+        sel.reason = reasonMsg.str();
+        chosenUnitIds[chosenCount++] = sel.selectedUnitID;
+    }
+
+    out.canDispatch = allMatched;
+    if (!allMatched)
+    {
+        for (int i = 0; i < reqCount; i++)
+        {
+            if (!out.orgSelections[i].hasSelection)
+            {
+                out.errorMessage = out.orgSelections[i].reason;
+                break;
+            }
+        }
+    }
+
+    return out;
+}

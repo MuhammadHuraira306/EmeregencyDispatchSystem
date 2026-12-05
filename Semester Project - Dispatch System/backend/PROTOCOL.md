@@ -17,6 +17,7 @@
 | `search_incidents` | `searchIncidentsMatching` | `query, priority, category, status` | `incidents, totalCount` |
 | `update_unit_status` | `setUnitStatusRecord`, `saveData` | `unitId, status` | `unit, state` |
 | `dispatch_plan` | `buildDispatchPlanForIncident`, `validatePublicMapboxToken` | `incidentId` | `plan: { incident, canDispatch, reason?, requiredOrganizations, mapboxConfigured }` |
+| `evaluate_auto_routes` | `validatePublicMapboxToken`, `selectBestRouteFromJson(requireGeometry=true)`, `selectFastestRoutesForIncident` | `incidentId, overrideAllocations?, candidates: [{ organizationID, unitID, mapboxJson?, fetchError? }]` | `evaluation: { incident, canDispatch, mapboxConfigured, errorMessage?, requiredOrganizations, selections, candidateRoutes }` |
 | `dispatch_prepare` | `validatePublicMapboxToken`, `validateAndPrepareDispatch` | `incidentId, allocations` | `incidentId, legs` |
 | `dispatch_commit` | `selectBestRouteFromJson`, `commitDispatchTransaction`, `saveData` | `incidentId, allocations, mapboxResponses` | `createdRecords, state` |
 | `mapbox_select_routes` | `validatePublicMapboxToken`, `selectBestRouteFromJson` | `legs: [{ id, mapboxJson }]` | `routes, mapboxConfigured` |

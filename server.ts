@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import type {
+  AutoRouteEvaluationResponse,
   DispatchPlanResponse,
   DispatchRecord,
   Incident,
@@ -15,13 +16,16 @@ import type {
 
 const PORT = 3000;
 const HOST = '0.0.0.0';
+const IS_WIN = process.platform === 'win32';
+const IS_PROD = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
 
 const BACKEND_DIR = path.resolve(
   process.cwd(),
   'Semester Project - Dispatch System',
   'backend'
 );
-const CPP_BIN = path.join(BACKEND_DIR, 'response360_api');
+const CPP_BIN_NAME = IS_WIN ? 'response360_api.exe' : 'response360_api';
+const CPP_BIN = path.join(BACKEND_DIR, CPP_BIN_NAME);
 
 interface AppStatePayload {
   incidents: Incident[];
@@ -41,7 +45,29 @@ interface CppResultBase {
 let cppQueue: Promise<unknown> = Promise.resolve();
 
 function ensureCppBinaryCompiled() {
-  if (!fs.existsSync(CPP_BIN)) {
+  if (fs.existsSync(CPP_BIN)) return;
+
+  if (IS_WIN) {
+    execFileSync(
+      'g++',
+      [
+        '-std=c++17',
+        '-Wall',
+        '-pedantic',
+        'source/api_bridge.cpp',
+        'source/incidents.cpp',
+        'source/organizations.cpp',
+        'source/response_units.cpp',
+        'source/routing.cpp',
+        'source/dispatch.cpp',
+        'source/storage.cpp',
+        '-o',
+        'response360_api.exe',
+        '-lwininet',
+      ],
+      { cwd: BACKEND_DIR, stdio: 'inherit' }
+    );
+  } else {
     execFileSync('make', ['response360_api'], { cwd: BACKEND_DIR, stdio: 'inherit' });
   }
 }
@@ -330,6 +356,131 @@ async function startServer() {
     }
   });
 
+  app.post('/api/dispatch/evaluate/:incidentId', async (req, res) => {
+    const { incidentId } = req.params;
+    const overrideAllocations = Array.isArray(req.body?.overrideAllocations)
+      ? req.body.overrideAllocations
+      : [];
+
+    try {
+      // 1. Ask C++ for required organizations & all eligible available candidate units
+      const planRes = await callCppEngine<CppResultBase & { plan: DispatchPlanResponse }>({
+        command: 'dispatch_plan',
+        incidentId,
+      });
+
+      if (!planRes.ok) {
+        return res.status(planRes.status ?? 404).json({
+          error: planRes.error || 'Incident not found.',
+        });
+      }
+
+      const plan = planRes.plan;
+
+      // Check Mapbox token via C++ before requesting directions
+      const tokenCheck = await callCppEngine<CppResultBase & { valid: boolean; error?: string }>({
+        command: 'validate_token',
+      });
+      if (!tokenCheck.valid) {
+        return res.status(400).json({
+          error: tokenCheck.error || 'MAPBOX_TOKEN is missing or invalid.',
+        });
+      }
+
+      // If incident itself is already dispatched/resolved or unrecognized, return structured C++ reason
+      if (
+        plan.incident.status === 'Dispatched' ||
+        plan.incident.status === 'Responding' ||
+        plan.incident.status === 'Resolved' ||
+        plan.incident.status === 'Cancelled' ||
+        plan.requiredOrganizations.length === 0
+      ) {
+        return res.json({
+          evaluation: {
+            incident: plan.incident,
+            canDispatch: false,
+            mapboxConfigured: plan.mapboxConfigured,
+            errorMessage: plan.reason || 'Incident cannot be auto-routed in its current state.',
+            requiredOrganizations: plan.requiredOrganizations,
+            selections: [],
+            candidateRoutes: {},
+          } satisfies AutoRouteEvaluationResponse,
+        });
+      }
+
+      const token = (process.env.MAPBOX_TOKEN || '').trim();
+      const destLon = plan.incident.longitude;
+      const destLat = plan.incident.latitude;
+
+      // 2. Fetch real traffic-aware Mapbox directions (overview=full, geometries=geojson) for every eligible unit
+      const candidateFetchJobs: Array<{
+        organizationID: number;
+        unitID: string;
+        originLon: number;
+        originLat: number;
+      }> = [];
+
+      for (const reqOrg of plan.requiredOrganizations) {
+        for (const u of reqOrg.eligibleUnits) {
+          candidateFetchJobs.push({
+            organizationID: reqOrg.organization.id,
+            unitID: u.id,
+            originLon: u.longitude,
+            originLat: u.latitude,
+          });
+        }
+      }
+
+      const candidates = await Promise.all(
+        candidateFetchJobs.map(async (job) => {
+          const fetched = await fetchRawMapboxDirections(
+            job.originLon,
+            job.originLat,
+            destLon,
+            destLat,
+            token,
+            true
+          );
+          return {
+            organizationID: job.organizationID,
+            unitID: job.unitID,
+            mapboxJson: fetched.ok && fetched.rawJson ? fetched.rawJson : '',
+            fetchError: fetched.ok ? '' : fetched.errorMessage || 'Mapbox request failed.',
+          };
+        })
+      );
+
+      // If Mapbox rejected every request due to network/auth failure, surface a clear 502 error
+      if (candidates.length > 0 && candidates.every((c) => Boolean(c.fetchError))) {
+        return res.status(502).json({
+          error: candidates[0].fetchError || 'Mapbox routing requests failed.',
+        });
+      }
+
+      // 3. Hand all candidate Mapbox responses to C++ so C++ picks the fastest valid unit per organization
+      const evalRes = await callCppEngine<
+        CppResultBase & { evaluation: AutoRouteEvaluationResponse }
+      >({
+        command: 'evaluate_auto_routes',
+        incidentId,
+        overrideAllocations,
+        candidates,
+      });
+
+      if (!evalRes.ok) {
+        return res.status(evalRes.status ?? 400).json({
+          error: evalRes.error || 'C++ automatic route evaluation failed.',
+        });
+      }
+
+      return res.json({ evaluation: evalRes.evaluation });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Automatic route evaluation failed.',
+      });
+    }
+  });
+
   app.post('/api/dispatch', async (req, res) => {
     const incidentId = typeof req.body?.incidentId === 'string' ? req.body.incidentId.trim() : '';
     const allocations = Array.isArray(req.body?.allocations) ? req.body.allocations : [];
@@ -360,7 +511,10 @@ async function startServer() {
       });
 
       if (!prep.ok) {
-        return res.status(prep.status ?? 400).json({ error: prep.error || 'Dispatch validation failed.' });
+        const msg = prep.error || 'Dispatch validation failed.';
+        const stale =
+          /unavailable|ineligible|already/i.test(msg);
+        return res.status(prep.status ?? 400).json({ error: msg, stale });
       }
 
       const token = (process.env.MAPBOX_TOKEN || '').trim();
@@ -602,7 +756,7 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!IS_PROD) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

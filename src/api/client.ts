@@ -1,4 +1,5 @@
 import type {
+  AutoRouteEvaluationResponse,
   DispatchAllocationInput,
   DispatchPlanResponse,
   DispatchRecord,
@@ -97,6 +98,18 @@ export async function updateUnitStatus(
 export async function fetchDispatchPlan(incidentId: string): Promise<DispatchPlanResponse> {
   const res = await fetch(`/api/dispatch/plan/${encodeURIComponent(incidentId)}`);
   return handleJson<DispatchPlanResponse>(res);
+}
+
+export async function evaluateAutoDispatchRoutes(
+  incidentId: string,
+  overrideAllocations: DispatchAllocationInput[] = []
+): Promise<{ evaluation: AutoRouteEvaluationResponse }> {
+  const res = await fetch(`/api/dispatch/evaluate/${encodeURIComponent(incidentId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ overrideAllocations }),
+  });
+  return handleJson<{ evaluation: AutoRouteEvaluationResponse }>(res);
 }
 
 export async function executeDispatch(
