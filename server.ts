@@ -45,7 +45,16 @@ interface CppResultBase {
 let cppQueue: Promise<unknown> = Promise.resolve();
 
 function ensureCppBinaryCompiled() {
-  if (fs.existsSync(CPP_BIN)) return;
+  if (fs.existsSync(CPP_BIN)) {
+    if (!IS_WIN) {
+      try {
+        fs.accessSync(CPP_BIN, fs.constants.X_OK);
+      } catch {
+        fs.chmodSync(CPP_BIN, 0o755);
+      }
+    }
+    return;
+  }
 
   if (IS_WIN) {
     execFileSync(
