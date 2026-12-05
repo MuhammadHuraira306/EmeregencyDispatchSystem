@@ -1,0 +1,8 @@
+"FR-001" 1 "Fire Engine" "Available" 73.0551 33.6844
+"FR-002" 1 "Fire Engine" "Available" 73.0479 33.7076
+"AM-001" 2 "Ambulance" "Available" 73.0636 33.7294
+"AM-002" 2 "Ambulance" "Available" 73.0435 33.718
+"AM-003" 2 "Ambulance" "Available" 73.0804 33.6925
+"PL-001" 3 "Police Vehicle" "Available" 73.071 33.7167
+"PL-002" 3 "Police Vehicle" "Available" 73.0528 33.6935
+"RS-001" 4 "Rescue Vehicle" "Available" 73.0642 33.6511

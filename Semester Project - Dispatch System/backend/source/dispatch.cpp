@@ -1,0 +1,451 @@
+#include <iostream>
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <iomanip>
+#include <limits>
+#include <sstream>
+#include "../headers/dispatch.h"
+
+using namespace std;
+
+namespace
+{
+    string toLowerText(string value)
+    {
+        for (int i = 0; i < (int)value.length(); i++)
+            value[i] = (char)tolower((unsigned char)value[i]);
+
+        return value;
+    }
+
+    bool containsWord(const string &text, const string &word)
+    {
+        return text.find(word) != string::npos;
+    }
+
+    int getRequiredOrganizations(const string &incidentType, int requiredIDs[])
+    {
+        string type = toLowerText(incidentType);
+
+        // Fire: fire service, ambulance support, and police traffic/security support.
+        if (containsWord(type, "fire") || containsWord(type, "burn"))
+        {
+            requiredIDs[0] = 1;
+            requiredIDs[1] = 2;
+            requiredIDs[2] = 3;
+            return 3;
+        }
+
+        // Road incidents: ambulance, police, and rescue support.
+        if (containsWord(type, "accident") || containsWord(type, "crash") ||
+            containsWord(type, "collision"))
+        {
+            requiredIDs[0] = 2;
+            requiredIDs[1] = 3;
+            requiredIDs[2] = 4;
+            return 3;
+        }
+
+        // Medical incidents.
+        if (containsWord(type, "medical") || containsWord(type, "health") ||
+            containsWord(type, "heart") || containsWord(type, "breathing"))
+        {
+            requiredIDs[0] = 2;
+            return 1;
+        }
+
+        // Collapse, trapped-person, flood, or rescue incidents.
+        if (containsWord(type, "collapse") || containsWord(type, "trapped") ||
+            containsWord(type, "rescue") || containsWord(type, "flood"))
+        {
+            requiredIDs[0] = 4;
+            requiredIDs[1] = 2;
+            requiredIDs[2] = 3;
+            return 3;
+        }
+
+        return 0;
+    }
+
+    bool hasActiveDispatchForIncident(
+        const DispatchRecord dispatches[], int dispatchCount,
+        const string &incidentID)
+    {
+        for (int i = 0; i < dispatchCount; i++)
+        {
+            if (dispatches[i].incidentID == incidentID &&
+                dispatches[i].status != "Cancelled" &&
+                dispatches[i].status != "Resolved")
+                return true;
+        }
+        return false;
+    }
+
+    bool hasActiveDispatchForUnit(
+        const DispatchRecord dispatches[], int dispatchCount,
+        const string &unitID)
+    {
+        for (int i = 0; i < dispatchCount; i++)
+        {
+            if (dispatches[i].unitID == unitID &&
+                dispatches[i].status != "Cancelled" &&
+                dispatches[i].status != "Resolved")
+                return true;
+        }
+        return false;
+    }
+
+    int chooseAvailableUnit(
+        const ResponseUnit units[], int unitCount, int organizationID,
+        const DispatchRecord dispatches[], int dispatchCount,
+        const int selectedUnitIndices[], int selectedUnitCount)
+    {
+        cout << "\nEligible available units:\n";
+        int choices[MAX_UNITS];
+        int choiceCount = 0;
+
+        for (int i = 0; i < unitCount; i++)
+        {
+            bool alreadySelected = false;
+            for (int j = 0; j < selectedUnitCount; j++)
+            {
+                if (selectedUnitIndices[j] == i)
+                    alreadySelected = true;
+            }
+
+            if (units[i].organizationID == organizationID &&
+                units[i].status == "Available" && !alreadySelected &&
+                !hasActiveDispatchForUnit(dispatches, dispatchCount, units[i].id))
+            {
+                choices[choiceCount++] = i;
+                cout << choiceCount << ". " << units[i].id
+                     << " - " << units[i].type << "\n";
+            }
+        }
+
+        if (choiceCount == 0)
+            return -1;
+
+        cout << choiceCount + 1 << ". Use automatic allocation\n";
+
+        int choice;
+        while (true)
+        {
+            cout << "Select unit: ";
+            if (cin >> choice)
+            {
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+                if (choice >= 1 && choice <= choiceCount)
+                    return choices[choice - 1];
+                if (choice == choiceCount + 1)
+                    return choices[0];
+            }
+            else
+            {
+                cin.clear();
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            }
+            cout << "Invalid unit selection.\n";
+        }
+    }
+
+    bool validCoordinates(double longitude, double latitude)
+    {
+        return isfinite(longitude) && isfinite(latitude) &&
+               longitude >= -180.0 && longitude <= 180.0 &&
+               latitude >= -90.0 && latitude <= 90.0;
+    }
+
+    string makeDispatchID(int number)
+    {
+        ostringstream id;
+        id << "DSP-" << setfill('0') << setw(3) << number;
+        return id.str();
+    }
+
+    string nextDispatchID(
+        const DispatchRecord dispatches[], int dispatchCount,
+        int additionalRecords)
+    {
+        for (int number = 1; number <= numeric_limits<int>::max() - additionalRecords; number++)
+        {
+            string candidate = makeDispatchID(number);
+            bool alreadyUsed = false;
+            for (int i = 0; i < dispatchCount; i++)
+            {
+                if (dispatches[i].dispatchID == candidate)
+                {
+                    alreadyUsed = true;
+                    break;
+                }
+            }
+            if (!alreadyUsed)
+                return candidate;
+        }
+        return "";
+    }
+}
+
+bool dispatchIncident(
+    Incident incidents[], int incidentCount,
+    Organization organizations[], int organizationCount,
+    ResponseUnit units[], int unitCount,
+    DispatchRecord dispatches[], int &dispatchCount)
+{
+    if (incidentCount == 0)
+    {
+        cout << "\nThere are no incidents to dispatch.\n";
+        return false;
+    }
+
+    if (dispatchCount < 0 || dispatchCount >= MAX_DISPATCH_RECORDS)
+    {
+        cout << "\nDispatch record storage is full.\n";
+        return false;
+    }
+
+    string incidentID;
+    cout << "\nEnter incident ID to dispatch: ";
+    getline(cin, incidentID);
+
+    int incidentIndex = findIncidentByID(incidents, incidentCount, incidentID);
+
+    if (incidentIndex == -1)
+    {
+        cout << "\nIncident not found.\n";
+        return false;
+    }
+
+    if (incidents[incidentIndex].status == "Resolved" ||
+        incidents[incidentIndex].status == "Cancelled")
+    {
+        cout << "\nThis incident is already " << incidents[incidentIndex].status
+             << " and cannot be dispatched.\n";
+        return false;
+    }
+
+    if (incidents[incidentIndex].status == "Dispatched" ||
+        incidents[incidentIndex].status == "Responding")
+    {
+        cout << "\nThis incident is already " << incidents[incidentIndex].status
+             << ". A new dispatch was not created.\n";
+        return false;
+    }
+
+    if (hasActiveDispatchForIncident(
+            dispatches, dispatchCount, incidents[incidentIndex].id))
+    {
+        cout << "\nA dispatch record already exists for this incident.\n";
+        cout << "No duplicate dispatch was created.\n";
+        return false;
+    }
+
+    int requiredIDs[4];
+    int requiredCount = getRequiredOrganizations(
+        incidents[incidentIndex].type, requiredIDs);
+
+    if (requiredCount == 0)
+    {
+        cout << "\nThe incident type is not recognized by the automatic dispatch rules.\n";
+        cout << "Supported examples: fire, accident, medical emergency, building collapse, flood.\n";
+        cout << "No units have been dispatched.\n";
+        return false;
+    }
+
+    if (dispatchCount + requiredCount > MAX_DISPATCH_RECORDS)
+    {
+        cout << "\nThere is not enough dispatch record storage for all required organizations.\n";
+        return false;
+    }
+
+    if (!validCoordinates(incidents[incidentIndex].longitude,
+                          incidents[incidentIndex].latitude))
+    {
+        cout << "\nThe incident has invalid coordinates. No routes were requested.\n";
+        return false;
+    }
+
+    cout << "\nDispatching resources for: " << incidents[incidentIndex].type << "\n";
+
+    int organizationIndices[4];
+    int unitIndices[4];
+
+    for (int i = 0; i < requiredCount; i++)
+    {
+        int orgIndex = findOrganizationByID(
+            organizations, organizationCount, requiredIDs[i]);
+
+        if (orgIndex == -1 || !organizations[orgIndex].available)
+        {
+            cout << "\nRequired organization " << requiredIDs[i]
+                 << " is unavailable or not registered. No dispatch was committed.\n";
+            return false;
+        }
+
+        organizationIndices[i] = orgIndex;
+        int unitIndex = chooseAvailableUnit(
+            units, unitCount, requiredIDs[i], dispatches, dispatchCount,
+            unitIndices, i);
+
+        if (unitIndex == -1)
+        {
+            cout << "\nNo available unit for "
+                 << organizations[orgIndex].name
+                 << ". No dispatch was committed.\n";
+            return false;
+        }
+
+        if (!validCoordinates(units[unitIndex].longitude,
+                              units[unitIndex].latitude))
+        {
+            cout << "\nUnit " << units[unitIndex].id
+                 << " has invalid coordinates. No dispatch was committed.\n";
+            return false;
+        }
+        unitIndices[i] = unitIndex;
+    }
+
+    RouteOption selectedRoutes[4];
+    for (int i = 0; i < requiredCount; i++)
+    {
+        cout << "\nRouting " << units[unitIndices[i]].id
+             << " (" << units[unitIndices[i]].type << ") for "
+             << organizations[organizationIndices[i]].name << ".\n";
+
+        RouteResult routeResult = chooseBestRoute(
+            units[unitIndices[i]].longitude,
+            units[unitIndices[i]].latitude,
+            incidents[incidentIndex].longitude,
+            incidents[incidentIndex].latitude);
+
+        while (!routeResult.success)
+        {
+            cout << "\nRouting failed: " << routeResult.errorMessage << "\n";
+            cout << "No unit was dispatched and no ETA was invented.\n";
+            cout << "1. Retry routing for " << units[unitIndices[i]].id << "\n";
+            cout << "2. Cancel routing for this incident\n";
+
+            int retryChoice;
+            cout << "Enter choice: ";
+            if (!(cin >> retryChoice))
+            {
+                cin.clear();
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+                cout << "\nRouting cancelled because no retry choice was provided.\n";
+                return false;
+            }
+            else
+            {
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            }
+
+            if (retryChoice == 1)
+            {
+                routeResult = chooseBestRoute(
+                    units[unitIndices[i]].longitude,
+                    units[unitIndices[i]].latitude,
+                    incidents[incidentIndex].longitude,
+                    incidents[incidentIndex].latitude);
+                continue;
+            }
+
+            cout << "\nRouting cancelled. The incident remains "
+                 << incidents[incidentIndex].status << ".\n";
+            return false;
+        }
+
+        selectedRoutes[i] = routeResult.route;
+    }
+
+    string firstDispatchID = nextDispatchID(
+        dispatches, dispatchCount, requiredCount);
+    if (firstDispatchID.empty())
+    {
+        cout << "\nA unique dispatch ID could not be generated. No dispatch was committed.\n";
+        return false;
+    }
+
+    int nextNumber = 1;
+    while (makeDispatchID(nextNumber) != firstDispatchID)
+        nextNumber++;
+
+    for (int i = 0; i < requiredCount; i++)
+    {
+        DispatchRecord &record = dispatches[dispatchCount + i];
+        record.dispatchID = makeDispatchID(nextNumber++);
+        while (true)
+        {
+            bool collision = false;
+            for (int j = 0; j < dispatchCount + i; j++)
+            {
+                if (dispatches[j].dispatchID == record.dispatchID)
+                {
+                    collision = true;
+                    break;
+                }
+            }
+            if (!collision)
+                break;
+            record.dispatchID = makeDispatchID(nextNumber++);
+        }
+
+        int unitIndex = unitIndices[i];
+        int orgIndex = organizationIndices[i];
+        const RouteOption &selectedRoute = selectedRoutes[i];
+        record.incidentID = incidents[incidentIndex].id;
+        record.unitID = units[unitIndex].id;
+        record.organizationID = organizations[orgIndex].id;
+        record.organizationName = organizations[orgIndex].name;
+        record.originLongitude = units[unitIndex].longitude;
+        record.originLatitude = units[unitIndex].latitude;
+        record.destinationLongitude = incidents[incidentIndex].longitude;
+        record.destinationLatitude = incidents[incidentIndex].latitude;
+        record.routeName = selectedRoute.name;
+        record.distanceKm = selectedRoute.distanceKm;
+        record.trafficLevel = selectedRoute.trafficLevel;
+        record.estimatedMinutes = selectedRoute.estimatedMinutes;
+        record.status = "Dispatched";
+    }
+
+    for (int i = 0; i < requiredCount; i++)
+        units[unitIndices[i]].status = "Dispatched";
+    incidents[incidentIndex].status = "Dispatched";
+    dispatchCount += requiredCount;
+    return true;
+}
+
+void displayDispatches(const DispatchRecord dispatches[], int dispatchCount)
+{
+    cout << "\n========== DISPATCH RECORDS ==========\n";
+
+    if (dispatchCount == 0)
+    {
+        cout << "No dispatch records available.\n";
+        return;
+    }
+
+    cout << fixed << setprecision(1);
+
+    for (int i = 0; i < dispatchCount; i++)
+    {
+        cout << "\nDispatch ID: " << dispatches[i].dispatchID << "\n";
+        cout << "\nIncident ID: " << dispatches[i].incidentID << "\n";
+        cout << "Unit ID: " << dispatches[i].unitID << "\n";
+        cout << "Organization ID: " << dispatches[i].organizationID << "\n";
+        cout << "Origin coordinates: " << dispatches[i].originLongitude
+             << ", " << dispatches[i].originLatitude
+             << " (longitude, latitude)\n";
+        cout << "Destination coordinates: " << dispatches[i].destinationLongitude
+             << ", " << dispatches[i].destinationLatitude
+             << " (longitude, latitude)\n";
+        cout << "Organization: " << dispatches[i].organizationName << "\n";
+        cout << "Selected route: " << dispatches[i].routeName << "\n";
+        cout << "Distance: " << dispatches[i].distanceKm << " km\n";
+        cout << "Traffic: " << dispatches[i].trafficLevel << "\n";
+        cout << "Estimated travel time: "
+             << dispatches[i].estimatedMinutes << " minutes\n";
+        cout << "Dispatch status: " << dispatches[i].status << "\n";
+        cout << "--------------------------------------\n";
+    }
+}
