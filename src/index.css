@@ -1,0 +1,96 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-display: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Sans", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-surface: #0e131e;
+  --color-surface-lowest: #090e19;
+  --color-surface-low: #171b27;
+  --color-surface-main: #1b1f2b;
+  --color-surface-high: #252a36;
+  --color-surface-highest: #303541;
+  --color-on-surface: #dee2f2;
+  --color-on-surface-variant: #c2c6d6;
+  --color-primary-blue: #4d8eff;
+  --color-primary-light: #adc6ff;
+  --color-critical-red: #ffb4ad;
+  --color-critical-container: #a40217;
+  --color-operational-green: #4edea3;
+  --color-operational-container: #00a572;
+  --color-outline-border: #424754;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: #0e131e;
+    color: #dee2f2;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+  }
+}
+
+.font-display-plex {
+  font-family: var(--font-display);
+}
+
+.tabular-telemetry {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Leaflet dark control-room overrides */
+.leaflet-container {
+  background: #090e19;
+  font-family: var(--font-sans);
+  color: #dee2f2;
+}
+
+.leaflet-control-attribution {
+  background: rgba(9, 14, 25, 0.85) !important;
+  color: #8c909f !important;
+  font-size: 10px !important;
+  padding: 2px 6px !important;
+  border-top-left-radius: 4px;
+}
+
+.leaflet-control-attribution a {
+  color: #adc6ff !important;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: #171b27 !important;
+  color: #dee2f2 !important;
+  border: 1px solid #424754;
+  border-radius: 4px !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5) !important;
+}
+
+.leaflet-popup-close-button {
+  color: #c2c6d6 !important;
+}
+
+.leaflet-tooltip.r360-map-tooltip {
+  background: #171b27;
+  color: #dee2f2;
+  border: 1px solid #424754;
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 4px 8px;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+}
+
+.leaflet-tooltip-top.r360-map-tooltip::before {
+  border-top-color: #424754;
+}
+
+.r360-div-icon {
+  background: transparent;
+  border: none;
+}

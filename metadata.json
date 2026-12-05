@@ -1,0 +1,5 @@
+{
+  "name": "RESPONSE 360",
+  "description": "Emergency Dispatch System replicating incident intake, organization matching, unit allocation, Mapbox driving-traffic routing, and atomic dispatch records.",
+  "requestFramePermissions": []
+}

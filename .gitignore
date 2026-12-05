@@ -10,3 +10,8 @@
 /Portfolio
 /ShoesWebsite
 /SkillSync
+/node_modules
+/dist
+/.playwright-cli
+/.env
+*.tmp
