@@ -1,130 +1,123 @@
 import express from 'express';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import {
-  DEFAULT_ORGANIZATIONS,
-  DEFAULT_UNITS,
-  MAX_INCIDENTS,
-  VALID_INCIDENT_PRIORITIES,
-  VALID_INCIDENT_STATUSES,
-  VALID_UNIT_STATUSES,
-  buildDispatchPlan,
-  commitDispatchWithRoutes,
-  generateNextIncidentId,
-  isValidCategory,
-  isValidCoordinates,
-  parseDispatchesText,
-  parseIncidentsText,
-  parseMapboxRoutes,
-  parseUnitsText,
-  selectFastestRoute,
-  serializeDispatchesText,
-  serializeIncidentsText,
-  serializeUnitsText,
-  validateMapboxToken,
-  type DispatchAllocationInput,
-  type RouteOption,
-} from './src/lib/dispatchEngine';
 import type {
+  DispatchPlanResponse,
   DispatchRecord,
   Incident,
-  IncidentPriority,
-  IncidentStatus,
   MapboxTestResult,
+  Organization,
   ResponseUnit,
   RouteGeometryInfo,
-  UnitStatus,
 } from './src/types';
 
 const PORT = 3000;
 const HOST = '0.0.0.0';
 
-const DATA_DIR = path.resolve(
+const BACKEND_DIR = path.resolve(
   process.cwd(),
   'Semester Project - Dispatch System',
-  'backend',
-  'data'
+  'backend'
 );
+const CPP_BIN = path.join(BACKEND_DIR, 'response360_api');
 
-const INCIDENTS_FILE = path.join(DATA_DIR, 'incidents.txt');
-const UNITS_FILE = path.join(DATA_DIR, 'units.txt');
-const DISPATCHES_FILE = path.join(DATA_DIR, 'dispatches.txt');
-
-interface SystemState {
+interface AppStatePayload {
   incidents: Incident[];
-  organizations: typeof DEFAULT_ORGANIZATIONS;
+  organizations: Organization[];
   units: ResponseUnit[];
   dispatches: DispatchRecord[];
+  mapboxConfigured: boolean;
 }
 
-function readFileSafe(filePath: string): string {
-  try {
-    if (!fs.existsSync(filePath)) return '';
-    return fs.readFileSync(filePath, 'utf-8');
-  } catch {
-    return '';
+interface CppResultBase {
+  ok: boolean;
+  status?: number;
+  error?: string;
+}
+
+// Serialize all C++ engine invocations so simultaneous requests cannot race on data/*.txt
+let cppQueue: Promise<unknown> = Promise.resolve();
+
+function ensureCppBinaryCompiled() {
+  if (!fs.existsSync(CPP_BIN)) {
+    execFileSync('make', ['response360_api'], { cwd: BACKEND_DIR, stdio: 'inherit' });
   }
 }
 
-function loadStateFromDisk(): SystemState {
-  const incidentsText = readFileSafe(INCIDENTS_FILE);
-  const unitsText = readFileSafe(UNITS_FILE);
-  const dispatchesText = readFileSafe(DISPATCHES_FILE);
+function runCppCommandOnce<T extends CppResultBase>(payload: Record<string, unknown>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    ensureCppBinaryCompiled();
 
-  const incidents = parseIncidentsText(incidentsText);
-  const units = parseUnitsText(unitsText, DEFAULT_UNITS);
-  const dispatches = parseDispatchesText(dispatchesText);
+    const child = spawn(CPP_BIN, [], {
+      cwd: BACKEND_DIR,
+      env: process.env,
+      shell: false,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
 
-  return {
-    incidents,
-    organizations: DEFAULT_ORGANIZATIONS.map((o) => ({ ...o })),
-    units,
-    dispatches,
-  };
-}
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
 
-function saveStateAtomically(state: SystemState): { ok: boolean; error?: string } {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill('SIGKILL');
+      reject(new Error('C++ dispatch engine timed out.'));
+    }, 10000);
 
-    const targets = [
-      { target: INCIDENTS_FILE, content: serializeIncidentsText(state.incidents) },
-      { target: UNITS_FILE, content: serializeUnitsText(state.units) },
-      { target: DISPATCHES_FILE, content: serializeDispatchesText(state.dispatches) },
-    ];
+    child.stdout.setEncoding('utf-8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk;
+    });
 
-    // Write all temporary files first
-    for (const item of targets) {
-      fs.writeFileSync(`${item.target}.tmp`, item.content, 'utf-8');
-    }
+    child.stderr.setEncoding('utf-8');
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
 
-    // Rename temp files into place
-    for (const item of targets) {
-      fs.renameSync(`${item.target}.tmp`, item.target);
-    }
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
 
-    return { ok: true };
-  } catch (err) {
-    // Clean up any leftover .tmp files
-    for (const file of [INCIDENTS_FILE, UNITS_FILE, DISPATCHES_FILE]) {
-      try {
-        if (fs.existsSync(`${file}.tmp`)) fs.unlinkSync(`${file}.tmp`);
-      } catch {
-        // ignore cleanup failure
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+
+      if (code !== 0) {
+        reject(new Error(stderr.trim() || `C++ dispatch engine exited with code ${code}.`));
+        return;
       }
-    }
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'Failed to save data files atomically.',
-    };
-  }
+
+      try {
+        const parsed = JSON.parse(stdout.trim()) as T;
+        resolve(parsed);
+      } catch {
+        reject(new Error(`Invalid JSON from C++ engine: ${stdout.slice(0, 200)}`));
+      }
+    });
+
+    child.stdin.write(JSON.stringify(payload));
+    child.stdin.end();
+  });
+}
+
+function callCppEngine<T extends CppResultBase>(payload: Record<string, unknown>): Promise<T> {
+  const next = cppQueue.then(() => runCppCommandOnce<T>(payload));
+  cppQueue = next.catch(() => undefined);
+  return next;
 }
 
 const tileCache = new Map<string, { buffer: Buffer; source: string }>();
 const MAX_TILE_CACHE = 600;
-const routeCache = new Map<string, RouteOption>();
-const MAX_ROUTE_CACHE = 200;
+const mapboxRawCache = new Map<string, string>();
+const MAX_MAPBOX_CACHE = 200;
 
 function setBoundedCache<K, V>(cache: Map<K, V>, key: K, value: V, maxSize: number) {
   if (cache.size >= maxSize) {
@@ -134,28 +127,25 @@ function setBoundedCache<K, V>(cache: Map<K, V>, key: K, value: V, maxSize: numb
   cache.set(key, value);
 }
 
-async function fetchMapboxBestRoute(
+async function fetchRawMapboxDirections(
   originLon: number,
   originLat: number,
   destLon: number,
-  destLat: number
-): Promise<{ ok: boolean; route?: RouteOption; errorMessage?: string }> {
-  const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
-  if (!tokenCheck.valid || !tokenCheck.token) {
-    return { ok: false, errorMessage: tokenCheck.errorMessage };
-  }
-
-  if (!isValidCoordinates(originLon, originLat) || !isValidCoordinates(destLon, destLat)) {
-    return { ok: false, errorMessage: 'Invalid routing coordinates.' };
-  }
-
+  destLat: number,
+  token: string,
+  overviewFull: boolean
+): Promise<{ ok: boolean; rawJson?: string; errorMessage?: string }> {
   const coords = `${originLon.toFixed(6)},${originLat.toFixed(6)};${destLon.toFixed(6)},${destLat.toFixed(6)}`;
-  const cached = routeCache.get(coords);
-  if (cached) {
-    return { ok: true, route: cached };
+  const cacheKey = `${overviewFull ? 'full' : 'min'}:${coords}`;
+  if (overviewFull) {
+    const cached = mapboxRawCache.get(cacheKey);
+    if (cached) {
+      return { ok: true, rawJson: cached };
+    }
   }
 
-  const url = `https://api.mapbox.com/directions/v5/mapbox/driving-traffic/${coords}?alternatives=true&overview=full&geometries=geojson&access_token=${encodeURIComponent(tokenCheck.token)}`;
+  const overviewParam = overviewFull ? 'overview=full&geometries=geojson' : 'overview=false';
+  const url = `https://api.mapbox.com/directions/v5/mapbox/driving-traffic/${coords}?alternatives=true&${overviewParam}&access_token=${encodeURIComponent(token)}`;
 
   try {
     const controller = new AbortController();
@@ -170,19 +160,11 @@ async function fetchMapboxBestRoute(
       };
     }
 
-    const data: unknown = await response.json();
-    const parsed = parseMapboxRoutes(data);
-    if (!parsed.ok) {
-      return { ok: false, errorMessage: parsed.errorMessage };
+    const rawJson = await response.text();
+    if (overviewFull) {
+      setBoundedCache(mapboxRawCache, cacheKey, rawJson, MAX_MAPBOX_CACHE);
     }
-
-    const best = selectFastestRoute(parsed.routes);
-    if (!best) {
-      return { ok: false, errorMessage: 'Mapbox returned no readable route alternatives.' };
-    }
-
-    setBoundedCache(routeCache, coords, best, MAX_ROUTE_CACHE);
-    return { ok: true, route: best };
+    return { ok: true, rawJson };
   } catch {
     return {
       ok: false,
@@ -192,257 +174,239 @@ async function fetchMapboxBestRoute(
 }
 
 async function startServer() {
+  ensureCppBinaryCompiled();
+
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
 
-  app.get('/api/state', (_req, res) => {
-    const state = loadStateFromDisk();
-    const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
-    res.json({
-      ...state,
-      mapboxConfigured: tokenCheck.valid,
-    });
-  });
-
-  app.post('/api/incidents', (req, res) => {
-    const body = req.body as Record<string, unknown>;
-    const type = typeof body.type === 'string' ? body.type.trim() : '';
-    const location = typeof body.location === 'string' ? body.location.trim() : '';
-    const description = typeof body.description === 'string' ? body.description.trim() : '';
-    const priority = typeof body.priority === 'string' ? body.priority.trim() : '';
-    const longitude = Number(body.longitude);
-    const latitude = Number(body.latitude);
-
-    if (!type || !isValidCategory(type)) {
-      return res.status(400).json({
-        error:
-          'Invalid incident category. Use Fire, Medical, Accident, Collapse, Rescue, Flood, or Other.',
+  app.get('/api/state', async (_req, res) => {
+    try {
+      const result = await callCppEngine<CppResultBase & { state: AppStatePayload }>({
+        command: 'get_state',
+      });
+      if (!result.ok) {
+        return res.status(result.status ?? 500).json({ error: result.error || 'Failed to load C++ state.' });
+      }
+      res.json(result.state);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to communicate with C++ backend.',
       });
     }
-    if (!location) {
-      return res.status(400).json({ error: 'Incident location is required.' });
+  });
+
+  app.get('/api/incidents/search', async (req, res) => {
+    try {
+      const query = typeof req.query.q === 'string' ? req.query.q : '';
+      const priority = typeof req.query.priority === 'string' ? req.query.priority : 'ALL';
+      const category = typeof req.query.category === 'string' ? req.query.category : 'ALL';
+      const status = typeof req.query.status === 'string' ? req.query.status : 'ALL';
+
+      const result = await callCppEngine<
+        CppResultBase & { incidents: Incident[]; totalCount: number }
+      >({
+        command: 'search_incidents',
+        query,
+        priority,
+        category,
+        status,
+      });
+
+      if (!result.ok) {
+        return res.status(result.status ?? 400).json({ error: result.error || 'Search failed.' });
+      }
+      res.json({ incidents: result.incidents, totalCount: result.totalCount });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'C++ incident search failed.',
+      });
     }
-    if (!description) {
-      return res.status(400).json({ error: 'Incident description is required.' });
-    }
-    if (!VALID_INCIDENT_PRIORITIES.includes(priority as IncidentPriority)) {
-      return res.status(400).json({ error: 'Priority must be Critical, High, Medium, or Low.' });
-    }
-    if (!isValidCoordinates(longitude, latitude)) {
+  });
+
+  app.post('/api/incidents', async (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const type = typeof body?.type === 'string' ? body.type : '';
+    const location = typeof body?.location === 'string' ? body.location : '';
+    const description = typeof body?.description === 'string' ? body.description : '';
+    const priority = typeof body?.priority === 'string' ? body.priority : '';
+    const longitude = Number(body?.longitude);
+    const latitude = Number(body?.latitude);
+
+    if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
       return res.status(400).json({
         error: 'Invalid coordinates. Longitude must be -180..180 and latitude -90..90.',
       });
     }
 
-    const state = loadStateFromDisk();
-    if (state.incidents.length >= MAX_INCIDENTS) {
-      return res.status(400).json({ error: 'Incident storage limit reached.' });
+    try {
+      const result = await callCppEngine<
+        CppResultBase & { incident: Incident; state: AppStatePayload }
+      >({
+        command: 'register_incident',
+        type,
+        location,
+        description,
+        priority,
+        longitude,
+        latitude,
+      });
+
+      if (!result.ok) {
+        return res.status(result.status ?? 400).json({ error: result.error || 'Registration failed.' });
+      }
+      res.status(201).json({ incident: result.incident, state: result.state });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'C++ incident registration failed.',
+      });
     }
-
-    const newIncident: Incident = {
-      id: generateNextIncidentId(state.incidents),
-      type,
-      location,
-      description,
-      priority: priority as IncidentPriority,
-      status: 'Reported',
-      longitude,
-      latitude,
-    };
-
-    state.incidents.push(newIncident);
-    const saved = saveStateAtomically(state);
-    if (!saved.ok) {
-      return res.status(500).json({ error: saved.error || 'Could not save incident.' });
-    }
-
-    const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
-    res.status(201).json({
-      incident: newIncident,
-      state: { ...state, mapboxConfigured: tokenCheck.valid },
-    });
   });
 
-  app.patch('/api/incidents/:id/status', (req, res) => {
+  app.patch('/api/incidents/:id/status', async (req, res) => {
     const { id } = req.params;
-    const status = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
-    if (!VALID_INCIDENT_STATUSES.includes(status as IncidentStatus)) {
-      return res.status(400).json({ error: 'Invalid incident status.' });
-    }
+    const status = typeof req.body?.status === 'string' ? req.body.status : '';
 
-    const state = loadStateFromDisk();
-    const target = state.incidents.find((i) => i.id === id);
-    if (!target) {
-      return res.status(404).json({ error: 'Incident not found.' });
-    }
+    try {
+      const result = await callCppEngine<
+        CppResultBase & { incident: Incident; state: AppStatePayload }
+      >({
+        command: 'update_incident_status',
+        incidentId: id,
+        status,
+      });
 
-    target.status = status as IncidentStatus;
-    const saved = saveStateAtomically(state);
-    if (!saved.ok) {
-      return res.status(500).json({ error: saved.error || 'Could not save incident status.' });
+      if (!result.ok) {
+        return res.status(result.status ?? 400).json({ error: result.error || 'Status update failed.' });
+      }
+      res.json({ incident: result.incident, state: result.state });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'C++ incident status update failed.',
+      });
     }
-
-    const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
-    res.json({
-      incident: target,
-      state: { ...state, mapboxConfigured: tokenCheck.valid },
-    });
   });
 
-  app.patch('/api/units/:id/status', (req, res) => {
+  app.patch('/api/units/:id/status', async (req, res) => {
     const { id } = req.params;
-    const status = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
-    if (!VALID_UNIT_STATUSES.includes(status as UnitStatus)) {
-      return res.status(400).json({ error: 'Invalid unit status.' });
-    }
+    const status = typeof req.body?.status === 'string' ? req.body.status : '';
 
-    const state = loadStateFromDisk();
-    const target = state.units.find((u) => u.id === id);
-    if (!target) {
-      return res.status(404).json({ error: 'Response unit not found.' });
-    }
+    try {
+      const result = await callCppEngine<
+        CppResultBase & { unit: ResponseUnit; state: AppStatePayload }
+      >({
+        command: 'update_unit_status',
+        unitId: id,
+        status,
+      });
 
-    target.status = status as UnitStatus;
-    const saved = saveStateAtomically(state);
-    if (!saved.ok) {
-      return res.status(500).json({ error: saved.error || 'Could not save unit status.' });
+      if (!result.ok) {
+        return res.status(result.status ?? 400).json({ error: result.error || 'Unit status update failed.' });
+      }
+      res.json({ unit: result.unit, state: result.state });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'C++ unit status update failed.',
+      });
     }
-
-    const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
-    res.json({
-      unit: target,
-      state: { ...state, mapboxConfigured: tokenCheck.valid },
-    });
   });
 
-  app.get('/api/dispatch/plan/:incidentId', (req, res) => {
+  app.get('/api/dispatch/plan/:incidentId', async (req, res) => {
     const { incidentId } = req.params;
-    const state = loadStateFromDisk();
-    const incident = state.incidents.find((i) => i.id === incidentId);
-    if (!incident) {
-      return res.status(404).json({ error: 'Incident not found.' });
-    }
 
-    const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
-    const plan = buildDispatchPlan(
-      incident,
-      state.organizations,
-      state.units,
-      state.dispatches,
-      tokenCheck.valid
-    );
-    res.json(plan);
+    try {
+      const result = await callCppEngine<CppResultBase & { plan: DispatchPlanResponse }>({
+        command: 'dispatch_plan',
+        incidentId,
+      });
+
+      if (!result.ok) {
+        return res.status(result.status ?? 404).json({ error: result.error || 'Incident not found.' });
+      }
+      res.json(result.plan);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'C++ dispatch planning failed.',
+      });
+    }
   });
 
   app.post('/api/dispatch', async (req, res) => {
     const incidentId = typeof req.body?.incidentId === 'string' ? req.body.incidentId.trim() : '';
-    const allocations: DispatchAllocationInput[] = Array.isArray(req.body?.allocations)
-      ? req.body.allocations
-      : [];
+    const allocations = Array.isArray(req.body?.allocations) ? req.body.allocations : [];
 
     if (!incidentId) {
       return res.status(400).json({ error: 'incidentId is required.' });
     }
 
-    const state = loadStateFromDisk();
-    const incident = state.incidents.find((i) => i.id === incidentId);
-    if (!incident) {
-      return res.status(404).json({ error: 'Incident not found.' });
-    }
+    try {
+      // Step 1: Authoritative C++ pre-flight validation & unit allocation selection
+      const prep = await callCppEngine<
+        CppResultBase & {
+          incidentId: string;
+          legs: Array<{
+            organizationID: number;
+            organizationName: string;
+            unitID: string;
+            originLongitude: number;
+            originLatitude: number;
+            destinationLongitude: number;
+            destinationLatitude: number;
+          }>;
+        }
+      >({
+        command: 'dispatch_prepare',
+        incidentId,
+        allocations,
+      });
 
-    const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
-    const plan = buildDispatchPlan(
-      incident,
-      state.organizations,
-      state.units,
-      state.dispatches,
-      tokenCheck.valid
-    );
+      if (!prep.ok) {
+        return res.status(prep.status ?? 400).json({ error: prep.error || 'Dispatch validation failed.' });
+      }
 
-    if (!plan.canDispatch) {
-      return res.status(400).json({ error: plan.reason || 'Incident cannot be dispatched.' });
-    }
+      const token = (process.env.MAPBOX_TOKEN || '').trim();
 
-    // Resolve the exact unit for each required organization first
-    const chosenUnits: ResponseUnit[] = [];
-    const seenUnitIds = new Set<string>();
-
-    for (const reqOrg of plan.requiredOrganizations) {
-      const requested = allocations.find((a) => a.organizationID === reqOrg.organization.id);
-      let unit: ResponseUnit | undefined;
-
-      if (requested?.unitID) {
-        unit = reqOrg.eligibleUnits.find(
-          (u) => u.id === requested.unitID && !seenUnitIds.has(u.id)
+      // Step 2: Fetch raw Mapbox driving-traffic route options for every C++-selected unit
+      const mapboxResponses: string[] = [];
+      for (const leg of prep.legs) {
+        const fetched = await fetchRawMapboxDirections(
+          leg.originLongitude,
+          leg.originLatitude,
+          leg.destinationLongitude,
+          leg.destinationLatitude,
+          token,
+          true
         );
-        if (!unit) {
-          return res.status(400).json({
-            error: `Unit ${requested.unitID} is unavailable or ineligible for ${reqOrg.organization.name}. No dispatch was committed.`,
+        if (!fetched.ok || !fetched.rawJson) {
+          return res.status(502).json({
+            error: `Routing failed for ${leg.unitID}: ${fetched.errorMessage || 'Unknown routing error.'} No unit was dispatched and no ETA was invented.`,
           });
         }
-      } else {
-        unit = reqOrg.eligibleUnits.find((u) => !seenUnitIds.has(u.id));
-        if (!unit) {
-          return res.status(400).json({
-            error: `No eligible unit available for ${reqOrg.organization.name}. No dispatch was committed.`,
-          });
-        }
+        mapboxResponses.push(fetched.rawJson);
       }
 
-      seenUnitIds.add(unit.id);
-      chosenUnits.push(unit);
-    }
+      // Step 3: C++ parses Mapbox JSON, picks fastest route, commits atomically & saves data/*.txt
+      const commit = await callCppEngine<
+        CppResultBase & { createdRecords: DispatchRecord[]; state: AppStatePayload }
+      >({
+        command: 'dispatch_commit',
+        incidentId,
+        allocations,
+        mapboxResponses,
+      });
 
-    // Request Mapbox driving-traffic route for ALL chosen units before committing any change
-    const routesByUnitId: Record<string, RouteOption> = {};
-    for (const unit of chosenUnits) {
-      const routeResult = await fetchMapboxBestRoute(
-        unit.longitude,
-        unit.latitude,
-        incident.longitude,
-        incident.latitude
-      );
-
-      if (!routeResult.ok || !routeResult.route) {
-        return res.status(502).json({
-          error: `Routing failed for ${unit.id}: ${routeResult.errorMessage || 'Unknown routing error.'} No unit was dispatched and no ETA was invented.`,
-        });
+      if (!commit.ok) {
+        return res.status(commit.status ?? 400).json({ error: commit.error || 'Dispatch commit failed.' });
       }
-      routesByUnitId[unit.id] = routeResult.route;
-    }
 
-    const commit = commitDispatchWithRoutes({
-      incidentId,
-      allocations,
-      routesByUnitId,
-      incidents: state.incidents,
-      organizations: state.organizations,
-      units: state.units,
-      dispatches: state.dispatches,
-    });
-
-    if (!commit.ok) {
-      return res.status(400).json({ error: commit.errorMessage });
-    }
-
-    const nextState: SystemState = {
-      incidents: commit.incidents,
-      organizations: state.organizations,
-      units: commit.units,
-      dispatches: commit.dispatches,
-    };
-
-    const saved = saveStateAtomically(nextState);
-    if (!saved.ok) {
-      return res.status(500).json({
-        error: 'Dispatch could not be saved to disk; all dispatch changes were rolled back.',
+      res.status(201).json({
+        createdRecords: commit.createdRecords,
+        state: commit.state,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'C++ dispatch execution failed.',
       });
     }
-
-    res.status(201).json({
-      createdRecords: commit.createdRecords,
-      state: { ...nextState, mapboxConfigured: tokenCheck.valid },
-    });
   });
 
   app.get('/api/map/tiles/:z/:x/:y', async (req, res) => {
@@ -471,11 +435,14 @@ async function startServer() {
       return res.send(cached.buffer);
     }
 
-    const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
+    const tokenCheck = await callCppEngine<CppResultBase & { valid: boolean }>({
+      command: 'validate_token',
+    });
+    const token = (process.env.MAPBOX_TOKEN || '').trim();
     const candidates: Array<{ url: string; source: string }> = [];
-    if (tokenCheck.valid && tokenCheck.token) {
+    if (tokenCheck.valid && token) {
       candidates.push({
-        url: `https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/${z}/${x}/${y}@2x?access_token=${encodeURIComponent(tokenCheck.token)}`,
+        url: `https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/${z}/${x}/${y}@2x?access_token=${encodeURIComponent(token)}`,
         source: 'mapbox-dark-v11',
       });
     }
@@ -510,98 +477,126 @@ async function startServer() {
 
   app.post('/api/routes/geometry', async (req, res) => {
     const rawLegs = Array.isArray(req.body?.legs) ? req.body.legs : [];
-    const routes: Record<string, RouteGeometryInfo> = {};
 
-    const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
-    if (!tokenCheck.valid) {
-      return res.json({ routes, mapboxConfigured: false });
+    try {
+      const tokenCheck = await callCppEngine<CppResultBase & { valid: boolean }>({
+        command: 'validate_token',
+      });
+      if (!tokenCheck.valid) {
+        return res.json({ routes: {}, mapboxConfigured: false });
+      }
+
+      const token = (process.env.MAPBOX_TOKEN || '').trim();
+      const limitedLegs = rawLegs.slice(0, 12);
+
+      const cppLegs: Array<{ id: string; mapboxJson: string }> = [];
+      await Promise.all(
+        limitedLegs.map(async (leg: Record<string, unknown>) => {
+          const id = typeof leg?.id === 'string' ? leg.id.trim() : '';
+          const originLon = Number(leg?.originLon);
+          const originLat = Number(leg?.originLat);
+          const destLon = Number(leg?.destLon);
+          const destLat = Number(leg?.destLat);
+
+          if (
+            !id ||
+            !Number.isFinite(originLon) ||
+            !Number.isFinite(originLat) ||
+            !Number.isFinite(destLon) ||
+            !Number.isFinite(destLat)
+          ) {
+            return;
+          }
+
+          const fetched = await fetchRawMapboxDirections(
+            originLon,
+            originLat,
+            destLon,
+            destLat,
+            token,
+            true
+          );
+          if (fetched.ok && fetched.rawJson) {
+            cppLegs.push({ id, mapboxJson: fetched.rawJson });
+          }
+        })
+      );
+
+      if (cppLegs.length === 0) {
+        return res.json({ routes: {}, mapboxConfigured: true });
+      }
+
+      // Let C++ parse Mapbox JSON and select fastest route + geometry for each leg
+      const selected = await callCppEngine<
+        CppResultBase & { routes: Record<string, RouteGeometryInfo>; mapboxConfigured: boolean }
+      >({
+        command: 'mapbox_select_routes',
+        legs: cppLegs,
+      });
+
+      res.json({
+        routes: selected.routes || {},
+        mapboxConfigured: Boolean(selected.mapboxConfigured),
+      });
+    } catch {
+      res.json({ routes: {}, mapboxConfigured: false });
     }
-
-    const limitedLegs = rawLegs.slice(0, 12);
-    await Promise.all(
-      limitedLegs.map(async (leg: Record<string, unknown>) => {
-        const id = typeof leg?.id === 'string' ? leg.id.trim() : '';
-        const originLon = Number(leg?.originLon);
-        const originLat = Number(leg?.originLat);
-        const destLon = Number(leg?.destLon);
-        const destLat = Number(leg?.destLat);
-
-        if (
-          !id ||
-          !isValidCoordinates(originLon, originLat) ||
-          !isValidCoordinates(destLon, destLat)
-        ) {
-          return;
-        }
-
-        const result = await fetchMapboxBestRoute(originLon, originLat, destLon, destLat);
-        if (result.ok && result.route && result.route.geometry && result.route.geometry.length >= 2) {
-          routes[id] = {
-            routeName: result.route.name,
-            distanceKm: result.route.distanceKm,
-            estimatedMinutes: result.route.estimatedMinutes,
-            trafficLevel: result.route.trafficLevel,
-            geometry: result.route.geometry,
-          };
-        }
-      })
-    );
-
-    res.json({ routes, mapboxConfigured: true });
   });
 
   app.post('/api/mapbox/test', async (_req, res) => {
-    const tokenCheck = validateMapboxToken(process.env.MAPBOX_TOKEN);
-    if (!tokenCheck.valid || !tokenCheck.token) {
-      const result: MapboxTestResult = {
-        configured: false,
-        connected: false,
-        message: tokenCheck.errorMessage || 'MAPBOX_TOKEN is missing.',
-      };
-      return res.json(result);
-    }
-
-    const testCoords = '73.0479,33.6844;73.0551,33.6844';
-    const url = `https://api.mapbox.com/directions/v5/mapbox/driving-traffic/${testCoords}?alternatives=true&overview=false&access_token=${encodeURIComponent(tokenCheck.token)}`;
-
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-      const response = await fetch(url, { signal: controller.signal });
-      clearTimeout(timeoutId);
+      const tokenCheck = await callCppEngine<
+        CppResultBase & { valid: boolean; error?: string }
+      >({
+        command: 'validate_token',
+      });
 
-      if (!response.ok) {
+      if (!tokenCheck.valid) {
         const result: MapboxTestResult = {
-          configured: true,
+          configured: false,
           connected: false,
-          message: `Mapbox returned HTTP status ${response.status}. Check token access and API usage.`,
+          message: tokenCheck.error || 'MAPBOX_TOKEN is missing.',
         };
         return res.json(result);
       }
 
-      const data: unknown = await response.json();
-      const parsed = parseMapboxRoutes(data);
-      if (!parsed.ok) {
+      const token = (process.env.MAPBOX_TOKEN || '').trim();
+      const fetched = await fetchRawMapboxDirections(
+        73.0479,
+        33.6844,
+        73.0551,
+        33.6844,
+        token,
+        false
+      );
+
+      if (!fetched.ok || !fetched.rawJson) {
         const result: MapboxTestResult = {
           configured: true,
           connected: false,
-          message: parsed.errorMessage || 'Mapbox returned a non-success response.',
+          message: fetched.errorMessage || 'Mapbox connection failed.',
         };
         return res.json(result);
       }
 
-      const result: MapboxTestResult = {
-        configured: true,
-        connected: true,
-        message: 'Mapbox API connection successful. A valid driving-traffic route response was returned.',
-        sampleRoutesCount: parsed.routes.length,
-      };
-      return res.json(result);
-    } catch {
+      const parsed = await callCppEngine<CppResultBase & MapboxTestResult>({
+        command: 'mapbox_parse_test',
+        mapboxJson: fetched.rawJson,
+      });
+
+      return res.json({
+        configured: Boolean(parsed.configured),
+        connected: Boolean(parsed.connected),
+        message: parsed.message,
+        ...(parsed.sampleRoutesCount !== undefined
+          ? { sampleRoutesCount: parsed.sampleRoutesCount }
+          : {}),
+      });
+    } catch (err) {
       const result: MapboxTestResult = {
         configured: true,
         connected: false,
-        message: 'Mapbox connection failed. Check internet and proxy settings.',
+        message: err instanceof Error ? err.message : 'Mapbox connection test failed.',
       };
       return res.json(result);
     }

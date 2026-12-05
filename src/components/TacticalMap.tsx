@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Crosshair, Minus, Plus } from 'lucide-react';
-import type {
-  DispatchRecord,
-  Incident,
-  ResponseUnit,
-  RouteGeometryInfo,
-  RouteLegRequest,
+import {
+  hasFiniteGeoCoords as isValidCoordinates,
+  type DispatchRecord,
+  type Incident,
+  type ResponseUnit,
+  type RouteGeometryInfo,
+  type RouteLegRequest,
 } from '../types';
 import { fetchRouteGeometries } from '../api/client';
-import { isValidCoordinates } from '../lib/dispatchEngine';
 
 interface TacticalMapProps {
   incidents: Incident[];

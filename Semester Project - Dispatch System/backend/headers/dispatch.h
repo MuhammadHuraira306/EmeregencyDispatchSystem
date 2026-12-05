@@ -29,6 +29,24 @@ struct DispatchRecord
     string status;
 };
 
+struct DispatchAllocationRequest
+{
+    int organizationID;
+    string unitID;
+};
+
+struct DispatchPlanResult
+{
+    bool foundIncident;
+    bool canDispatch;
+    string reason;
+    int requiredOrgCount;
+    int requiredOrgIDs[4];
+    int eligibleUnitCounts[4];
+    int eligibleUnitIndices[4][MAX_UNITS];
+};
+
+// Interactive console dispatch operation (preserved for CLI menu)
 bool dispatchIncident(
     Incident incidents[], int incidentCount,
     Organization organizations[], int organizationCount,
@@ -37,5 +55,45 @@ bool dispatchIncident(
 );
 
 void displayDispatches(const DispatchRecord dispatches[], int dispatchCount);
+
+// Non-interactive authoritative dispatch business operations
+int getRequiredOrganizationIDsForType(const string &incidentType, int requiredIDs[]);
+bool hasActiveDispatchForIncidentRecord(const DispatchRecord dispatches[], int dispatchCount, const string &incidentID);
+bool hasActiveDispatchForUnitRecord(const DispatchRecord dispatches[], int dispatchCount, const string &unitID);
+
+DispatchPlanResult buildDispatchPlanForIncident(
+    const Incident incidents[], int incidentCount,
+    const Organization organizations[], int organizationCount,
+    const ResponseUnit units[], int unitCount,
+    const DispatchRecord dispatches[], int dispatchCount,
+    const string &incidentID
+);
+
+bool validateAndPrepareDispatch(
+    const Incident incidents[], int incidentCount,
+    const Organization organizations[], int organizationCount,
+    const ResponseUnit units[], int unitCount,
+    const DispatchRecord dispatches[], int dispatchCount,
+    const string &incidentID,
+    const DispatchAllocationRequest allocations[], int allocationCount,
+    int &incidentIndexOut,
+    int &requiredCountOut,
+    int orgIndicesOut[4],
+    int unitIndicesOut[4],
+    string &errorOut
+);
+
+bool commitDispatchTransaction(
+    Incident incidents[], int incidentCount,
+    const Organization organizations[], int organizationCount,
+    ResponseUnit units[], int unitCount,
+    DispatchRecord dispatches[], int &dispatchCount,
+    const string &incidentID,
+    const DispatchAllocationRequest allocations[], int allocationCount,
+    const RouteResult routeResultsByOrder[], int routeResultCount,
+    DispatchRecord createdRecordsOut[4],
+    int &createdCountOut,
+    string &errorOut
+);
 
 #endif

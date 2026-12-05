@@ -8,8 +8,12 @@ import {
   updateUnitStatus,
   type AppStateResponse,
 } from './api/client';
-import type { DispatchAllocationInput } from './lib/dispatchEngine';
-import type { IncidentPriority, IncidentStatus, UnitStatus } from './types';
+import type {
+  DispatchAllocationInput,
+  IncidentPriority,
+  IncidentStatus,
+  UnitStatus,
+} from './types';
 import { SidebarAndHeader, type NavPage } from './components/SidebarAndHeader';
 import { OverviewPage } from './components/OverviewPage';
 import { LiveOperationsPage } from './components/LiveOperationsPage';

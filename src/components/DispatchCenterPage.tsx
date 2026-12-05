@@ -9,6 +9,7 @@ import {
   Truck,
 } from 'lucide-react';
 import type {
+  DispatchAllocationInput,
   DispatchPlanResponse,
   DispatchRecord,
   Incident,
@@ -17,7 +18,6 @@ import type {
   RouteGeometryInfo,
 } from '../types';
 import { fetchDispatchPlan } from '../api/client';
-import type { DispatchAllocationInput } from '../lib/dispatchEngine';
 import { TacticalMap } from './TacticalMap';
 import { IncidentStatusBadge, PriorityBadge } from './StatusBadge';
 

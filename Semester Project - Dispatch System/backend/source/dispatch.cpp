@@ -24,132 +24,6 @@ namespace
         return text.find(word) != string::npos;
     }
 
-    int getRequiredOrganizations(const string &incidentType, int requiredIDs[])
-    {
-        string type = toLowerText(incidentType);
-
-        // Fire: fire service, ambulance support, and police traffic/security support.
-        if (containsWord(type, "fire") || containsWord(type, "burn"))
-        {
-            requiredIDs[0] = 1;
-            requiredIDs[1] = 2;
-            requiredIDs[2] = 3;
-            return 3;
-        }
-
-        // Road incidents: ambulance, police, and rescue support.
-        if (containsWord(type, "accident") || containsWord(type, "crash") ||
-            containsWord(type, "collision"))
-        {
-            requiredIDs[0] = 2;
-            requiredIDs[1] = 3;
-            requiredIDs[2] = 4;
-            return 3;
-        }
-
-        // Medical incidents.
-        if (containsWord(type, "medical") || containsWord(type, "health") ||
-            containsWord(type, "heart") || containsWord(type, "breathing"))
-        {
-            requiredIDs[0] = 2;
-            return 1;
-        }
-
-        // Collapse, trapped-person, flood, or rescue incidents.
-        if (containsWord(type, "collapse") || containsWord(type, "trapped") ||
-            containsWord(type, "rescue") || containsWord(type, "flood"))
-        {
-            requiredIDs[0] = 4;
-            requiredIDs[1] = 2;
-            requiredIDs[2] = 3;
-            return 3;
-        }
-
-        return 0;
-    }
-
-    bool hasActiveDispatchForIncident(
-        const DispatchRecord dispatches[], int dispatchCount,
-        const string &incidentID)
-    {
-        for (int i = 0; i < dispatchCount; i++)
-        {
-            if (dispatches[i].incidentID == incidentID &&
-                dispatches[i].status != "Cancelled" &&
-                dispatches[i].status != "Resolved")
-                return true;
-        }
-        return false;
-    }
-
-    bool hasActiveDispatchForUnit(
-        const DispatchRecord dispatches[], int dispatchCount,
-        const string &unitID)
-    {
-        for (int i = 0; i < dispatchCount; i++)
-        {
-            if (dispatches[i].unitID == unitID &&
-                dispatches[i].status != "Cancelled" &&
-                dispatches[i].status != "Resolved")
-                return true;
-        }
-        return false;
-    }
-
-    int chooseAvailableUnit(
-        const ResponseUnit units[], int unitCount, int organizationID,
-        const DispatchRecord dispatches[], int dispatchCount,
-        const int selectedUnitIndices[], int selectedUnitCount)
-    {
-        cout << "\nEligible available units:\n";
-        int choices[MAX_UNITS];
-        int choiceCount = 0;
-
-        for (int i = 0; i < unitCount; i++)
-        {
-            bool alreadySelected = false;
-            for (int j = 0; j < selectedUnitCount; j++)
-            {
-                if (selectedUnitIndices[j] == i)
-                    alreadySelected = true;
-            }
-
-            if (units[i].organizationID == organizationID &&
-                units[i].status == "Available" && !alreadySelected &&
-                !hasActiveDispatchForUnit(dispatches, dispatchCount, units[i].id))
-            {
-                choices[choiceCount++] = i;
-                cout << choiceCount << ". " << units[i].id
-                     << " - " << units[i].type << "\n";
-            }
-        }
-
-        if (choiceCount == 0)
-            return -1;
-
-        cout << choiceCount + 1 << ". Use automatic allocation\n";
-
-        int choice;
-        while (true)
-        {
-            cout << "Select unit: ";
-            if (cin >> choice)
-            {
-                cin.ignore(numeric_limits<streamsize>::max(), '\n');
-                if (choice >= 1 && choice <= choiceCount)
-                    return choices[choice - 1];
-                if (choice == choiceCount + 1)
-                    return choices[0];
-            }
-            else
-            {
-                cin.clear();
-                cin.ignore(numeric_limits<streamsize>::max(), '\n');
-            }
-            cout << "Invalid unit selection.\n";
-        }
-    }
-
     bool validCoordinates(double longitude, double latitude)
     {
         return isfinite(longitude) && isfinite(latitude) &&
@@ -185,6 +59,473 @@ namespace
         }
         return "";
     }
+
+    int chooseAvailableUnit(
+        const ResponseUnit units[], int unitCount, int organizationID,
+        const DispatchRecord dispatches[], int dispatchCount,
+        const int selectedUnitIndices[], int selectedUnitCount)
+    {
+        cout << "\nEligible available units:\n";
+        int choices[MAX_UNITS];
+        int choiceCount = 0;
+
+        for (int i = 0; i < unitCount; i++)
+        {
+            bool alreadySelected = false;
+            for (int j = 0; j < selectedUnitCount; j++)
+            {
+                if (selectedUnitIndices[j] == i)
+                    alreadySelected = true;
+            }
+
+            if (units[i].organizationID == organizationID &&
+                units[i].status == "Available" && !alreadySelected &&
+                !hasActiveDispatchForUnitRecord(dispatches, dispatchCount, units[i].id))
+            {
+                choices[choiceCount++] = i;
+                cout << choiceCount << ". " << units[i].id
+                     << " - " << units[i].type << "\n";
+            }
+        }
+
+        if (choiceCount == 0)
+            return -1;
+
+        cout << choiceCount + 1 << ". Use automatic allocation\n";
+
+        int choice;
+        while (true)
+        {
+            cout << "Select unit: ";
+            if (cin >> choice)
+            {
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+                if (choice >= 1 && choice <= choiceCount)
+                    return choices[choice - 1];
+                if (choice == choiceCount + 1)
+                    return choices[0];
+            }
+            else
+            {
+                cin.clear();
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            }
+            cout << "Invalid unit selection.\n";
+        }
+    }
+}
+
+int getRequiredOrganizationIDsForType(const string &incidentType, int requiredIDs[])
+{
+    string type = toLowerText(incidentType);
+
+    // Fire: fire service, ambulance support, and police traffic/security support.
+    if (containsWord(type, "fire") || containsWord(type, "burn"))
+    {
+        requiredIDs[0] = 1;
+        requiredIDs[1] = 2;
+        requiredIDs[2] = 3;
+        return 3;
+    }
+
+    // Road incidents: ambulance, police, and rescue support.
+    if (containsWord(type, "accident") || containsWord(type, "crash") ||
+        containsWord(type, "collision"))
+    {
+        requiredIDs[0] = 2;
+        requiredIDs[1] = 3;
+        requiredIDs[2] = 4;
+        return 3;
+    }
+
+    // Medical incidents.
+    if (containsWord(type, "medical") || containsWord(type, "health") ||
+        containsWord(type, "heart") || containsWord(type, "breathing"))
+    {
+        requiredIDs[0] = 2;
+        return 1;
+    }
+
+    // Collapse, trapped-person, flood, or rescue incidents.
+    if (containsWord(type, "collapse") || containsWord(type, "trapped") ||
+        containsWord(type, "rescue") || containsWord(type, "flood"))
+    {
+        requiredIDs[0] = 4;
+        requiredIDs[1] = 2;
+        requiredIDs[2] = 3;
+        return 3;
+    }
+
+    return 0;
+}
+
+bool hasActiveDispatchForIncidentRecord(
+    const DispatchRecord dispatches[], int dispatchCount,
+    const string &incidentID)
+{
+    for (int i = 0; i < dispatchCount; i++)
+    {
+        if (dispatches[i].incidentID == incidentID &&
+            dispatches[i].status != "Cancelled" &&
+            dispatches[i].status != "Resolved")
+            return true;
+    }
+    return false;
+}
+
+bool hasActiveDispatchForUnitRecord(
+    const DispatchRecord dispatches[], int dispatchCount,
+    const string &unitID)
+{
+    for (int i = 0; i < dispatchCount; i++)
+    {
+        if (dispatches[i].unitID == unitID &&
+            dispatches[i].status != "Cancelled" &&
+            dispatches[i].status != "Resolved")
+            return true;
+    }
+    return false;
+}
+
+DispatchPlanResult buildDispatchPlanForIncident(
+    const Incident incidents[], int incidentCount,
+    const Organization organizations[], int organizationCount,
+    const ResponseUnit units[], int unitCount,
+    const DispatchRecord dispatches[], int dispatchCount,
+    const string &incidentID)
+{
+    DispatchPlanResult plan = {};
+    plan.foundIncident = false;
+    plan.canDispatch = false;
+    plan.requiredOrgCount = 0;
+
+    int incidentIndex = findIncidentByID(incidents, incidentCount, incidentID);
+    if (incidentIndex == -1)
+    {
+        plan.reason = "Incident not found.";
+        return plan;
+    }
+    plan.foundIncident = true;
+
+    const Incident &inc = incidents[incidentIndex];
+    if (inc.status == "Resolved" || inc.status == "Cancelled")
+    {
+        plan.reason = "This incident is already " + inc.status + " and cannot be dispatched.";
+        return plan;
+    }
+    if (inc.status == "Dispatched" || inc.status == "Responding")
+    {
+        plan.reason = "This incident is already " + inc.status + ". A new dispatch cannot be created.";
+        return plan;
+    }
+    if (hasActiveDispatchForIncidentRecord(dispatches, dispatchCount, inc.id))
+    {
+        plan.reason = "An active dispatch record already exists for this incident.";
+        return plan;
+    }
+    if (!validCoordinates(inc.longitude, inc.latitude))
+    {
+        plan.reason = "The incident has invalid coordinates. Valid longitude (-180..180) and latitude (-90..90) are required.";
+        return plan;
+    }
+
+    int reqCount = getRequiredOrganizationIDsForType(inc.type, plan.requiredOrgIDs);
+    if (reqCount == 0)
+    {
+        plan.reason = "Incident type is not recognized by automatic dispatch rules (supported: Fire, Accident, Medical, Collapse, Rescue, Flood).";
+        return plan;
+    }
+
+    plan.requiredOrgCount = reqCount;
+    string missingReason;
+
+    for (int i = 0; i < reqCount; i++)
+    {
+        int orgId = plan.requiredOrgIDs[i];
+        int orgIndex = findOrganizationByID(organizations, organizationCount, orgId);
+        plan.eligibleUnitCounts[i] = 0;
+
+        if (orgIndex == -1 || !organizations[orgIndex].available)
+        {
+            if (missingReason.empty())
+                missingReason = "Required organization " + to_string(orgId) + " is unavailable or not registered.";
+            continue;
+        }
+
+        for (int u = 0; u < unitCount; u++)
+        {
+            if (units[u].organizationID == orgId &&
+                units[u].status == "Available" &&
+                !hasActiveDispatchForUnitRecord(dispatches, dispatchCount, units[u].id) &&
+                validCoordinates(units[u].longitude, units[u].latitude))
+            {
+                plan.eligibleUnitIndices[i][plan.eligibleUnitCounts[i]++] = u;
+            }
+        }
+
+        if (plan.eligibleUnitCounts[i] == 0 && missingReason.empty())
+        {
+            missingReason = "No available unit with valid coordinates for " + organizations[orgIndex].name + ".";
+        }
+    }
+
+    if (!missingReason.empty())
+    {
+        plan.canDispatch = false;
+        plan.reason = missingReason;
+        return plan;
+    }
+
+    plan.canDispatch = true;
+    plan.reason.clear();
+    return plan;
+}
+
+bool validateAndPrepareDispatch(
+    const Incident incidents[], int incidentCount,
+    const Organization organizations[], int organizationCount,
+    const ResponseUnit units[], int unitCount,
+    const DispatchRecord dispatches[], int dispatchCount,
+    const string &incidentID,
+    const DispatchAllocationRequest allocations[], int allocationCount,
+    int &incidentIndexOut,
+    int &requiredCountOut,
+    int orgIndicesOut[4],
+    int unitIndicesOut[4],
+    string &errorOut)
+{
+    if (incidentCount <= 0)
+    {
+        errorOut = "There are no incidents to dispatch.";
+        return false;
+    }
+    if (dispatchCount < 0 || dispatchCount >= MAX_DISPATCH_RECORDS)
+    {
+        errorOut = "Dispatch record storage is full.";
+        return false;
+    }
+
+    int incidentIndex = findIncidentByID(incidents, incidentCount, incidentID);
+    if (incidentIndex == -1)
+    {
+        errorOut = "Incident not found.";
+        return false;
+    }
+
+    DispatchPlanResult plan = buildDispatchPlanForIncident(
+        incidents, incidentCount, organizations, organizationCount,
+        units, unitCount, dispatches, dispatchCount, incidentID);
+
+    if (!plan.canDispatch)
+    {
+        errorOut = plan.reason;
+        return false;
+    }
+
+    if (dispatchCount + plan.requiredOrgCount > MAX_DISPATCH_RECORDS)
+    {
+        errorOut = "There is not enough dispatch record storage for all required organizations.";
+        return false;
+    }
+
+    for (int i = 0; i < plan.requiredOrgCount; i++)
+    {
+        int reqOrgId = plan.requiredOrgIDs[i];
+        int orgIndex = findOrganizationByID(organizations, organizationCount, reqOrgId);
+        if (orgIndex == -1 || !organizations[orgIndex].available)
+        {
+            errorOut = "Required organization " + to_string(reqOrgId) + " is unavailable or not registered. No dispatch was committed.";
+            return false;
+        }
+        orgIndicesOut[i] = orgIndex;
+
+        string requestedUnitId;
+        for (int a = 0; a < allocationCount; a++)
+        {
+            if (allocations[a].organizationID == reqOrgId && !allocations[a].unitID.empty())
+            {
+                requestedUnitId = allocations[a].unitID;
+                break;
+            }
+        }
+
+        int chosenUnitIdx = -1;
+        if (!requestedUnitId.empty())
+        {
+            for (int k = 0; k < plan.eligibleUnitCounts[i]; k++)
+            {
+                int candidateIdx = plan.eligibleUnitIndices[i][k];
+                bool alreadyUsed = false;
+                for (int prev = 0; prev < i; prev++)
+                {
+                    if (unitIndicesOut[prev] == candidateIdx)
+                    {
+                        alreadyUsed = true;
+                        break;
+                    }
+                }
+                if (!alreadyUsed && units[candidateIdx].id == requestedUnitId)
+                {
+                    chosenUnitIdx = candidateIdx;
+                    break;
+                }
+            }
+
+            if (chosenUnitIdx == -1)
+            {
+                errorOut = "Unit " + requestedUnitId + " is unavailable or ineligible for " +
+                           organizations[orgIndex].name + ". No dispatch was committed.";
+                return false;
+            }
+        }
+        else
+        {
+            for (int k = 0; k < plan.eligibleUnitCounts[i]; k++)
+            {
+                int candidateIdx = plan.eligibleUnitIndices[i][k];
+                bool alreadyUsed = false;
+                for (int prev = 0; prev < i; prev++)
+                {
+                    if (unitIndicesOut[prev] == candidateIdx)
+                    {
+                        alreadyUsed = true;
+                        break;
+                    }
+                }
+                if (!alreadyUsed)
+                {
+                    chosenUnitIdx = candidateIdx;
+                    break;
+                }
+            }
+
+            if (chosenUnitIdx == -1)
+            {
+                errorOut = "No available unit for " + organizations[orgIndex].name + ". No dispatch was committed.";
+                return false;
+            }
+        }
+
+        if (!validCoordinates(units[chosenUnitIdx].longitude, units[chosenUnitIdx].latitude))
+        {
+            errorOut = "Unit " + units[chosenUnitIdx].id + " has invalid coordinates. No dispatch was committed.";
+            return false;
+        }
+
+        unitIndicesOut[i] = chosenUnitIdx;
+    }
+
+    incidentIndexOut = incidentIndex;
+    requiredCountOut = plan.requiredOrgCount;
+    errorOut.clear();
+    return true;
+}
+
+bool commitDispatchTransaction(
+    Incident incidents[], int incidentCount,
+    const Organization organizations[], int organizationCount,
+    ResponseUnit units[], int unitCount,
+    DispatchRecord dispatches[], int &dispatchCount,
+    const string &incidentID,
+    const DispatchAllocationRequest allocations[], int allocationCount,
+    const RouteResult routeResultsByOrder[], int routeResultCount,
+    DispatchRecord createdRecordsOut[4],
+    int &createdCountOut,
+    string &errorOut)
+{
+    createdCountOut = 0;
+    int incidentIndex = -1;
+    int requiredCount = 0;
+    int orgIndices[4] = {-1, -1, -1, -1};
+    int unitIndices[4] = {-1, -1, -1, -1};
+
+    if (!validateAndPrepareDispatch(
+            incidents, incidentCount, organizations, organizationCount,
+            units, unitCount, dispatches, dispatchCount,
+            incidentID, allocations, allocationCount,
+            incidentIndex, requiredCount, orgIndices, unitIndices, errorOut))
+    {
+        return false;
+    }
+
+    if (routeResultCount < requiredCount)
+    {
+        errorOut = "Routing results are missing for one or more required units. No unit was dispatched and no ETA was invented.";
+        return false;
+    }
+
+    // Validate ALL route results before committing ANY state change
+    for (int i = 0; i < requiredCount; i++)
+    {
+        if (!routeResultsByOrder[i].success)
+        {
+            errorOut = "Routing failed for " + units[unitIndices[i]].id + ": " +
+                       (routeResultsByOrder[i].errorMessage.empty()
+                            ? string("Unknown routing error.")
+                            : routeResultsByOrder[i].errorMessage) +
+                       " No unit was dispatched and no ETA was invented.";
+            return false;
+        }
+    }
+
+    string firstDispatchID = nextDispatchID(dispatches, dispatchCount, requiredCount);
+    if (firstDispatchID.empty())
+    {
+        errorOut = "A unique dispatch ID could not be generated. No dispatch was committed.";
+        return false;
+    }
+
+    int nextNumber = 1;
+    while (makeDispatchID(nextNumber) != firstDispatchID)
+        nextNumber++;
+
+    for (int i = 0; i < requiredCount; i++)
+    {
+        DispatchRecord &record = dispatches[dispatchCount + i];
+        record.dispatchID = makeDispatchID(nextNumber++);
+        while (true)
+        {
+            bool collision = false;
+            for (int j = 0; j < dispatchCount + i; j++)
+            {
+                if (dispatches[j].dispatchID == record.dispatchID)
+                {
+                    collision = true;
+                    break;
+                }
+            }
+            if (!collision)
+                break;
+            record.dispatchID = makeDispatchID(nextNumber++);
+        }
+
+        int unitIndex = unitIndices[i];
+        int orgIndex = orgIndices[i];
+        const RouteOption &selectedRoute = routeResultsByOrder[i].route;
+        record.incidentID = incidents[incidentIndex].id;
+        record.unitID = units[unitIndex].id;
+        record.organizationID = organizations[orgIndex].id;
+        record.organizationName = organizations[orgIndex].name;
+        record.originLongitude = units[unitIndex].longitude;
+        record.originLatitude = units[unitIndex].latitude;
+        record.destinationLongitude = incidents[incidentIndex].longitude;
+        record.destinationLatitude = incidents[incidentIndex].latitude;
+        record.routeName = selectedRoute.name;
+        record.distanceKm = selectedRoute.distanceKm;
+        record.trafficLevel = selectedRoute.trafficLevel;
+        record.estimatedMinutes = selectedRoute.estimatedMinutes;
+        record.status = "Dispatched";
+
+        createdRecordsOut[i] = record;
+    }
+
+    for (int i = 0; i < requiredCount; i++)
+        units[unitIndices[i]].status = "Dispatched";
+    incidents[incidentIndex].status = "Dispatched";
+    dispatchCount += requiredCount;
+    createdCountOut = requiredCount;
+    errorOut.clear();
+    return true;
 }
 
 bool dispatchIncident(
@@ -233,7 +574,7 @@ bool dispatchIncident(
         return false;
     }
 
-    if (hasActiveDispatchForIncident(
+    if (hasActiveDispatchForIncidentRecord(
             dispatches, dispatchCount, incidents[incidentIndex].id))
     {
         cout << "\nA dispatch record already exists for this incident.\n";
@@ -242,7 +583,7 @@ bool dispatchIncident(
     }
 
     int requiredIDs[4];
-    int requiredCount = getRequiredOrganizations(
+    int requiredCount = getRequiredOrganizationIDsForType(
         incidents[incidentIndex].type, requiredIDs);
 
     if (requiredCount == 0)
@@ -270,6 +611,7 @@ bool dispatchIncident(
 
     int organizationIndices[4];
     int unitIndices[4];
+    DispatchAllocationRequest allocations[4];
 
     for (int i = 0; i < requiredCount; i++)
     {
@@ -304,9 +646,10 @@ bool dispatchIncident(
             return false;
         }
         unitIndices[i] = unitIndex;
+        allocations[i] = {organizations[orgIndex].id, units[unitIndex].id};
     }
 
-    RouteOption selectedRoutes[4];
+    RouteResult routeResults[4];
     for (int i = 0; i < requiredCount; i++)
     {
         cout << "\nRouting " << units[unitIndices[i]].id
@@ -355,63 +698,26 @@ bool dispatchIncident(
             return false;
         }
 
-        selectedRoutes[i] = routeResult.route;
+        routeResults[i] = routeResult;
     }
 
-    string firstDispatchID = nextDispatchID(
-        dispatches, dispatchCount, requiredCount);
-    if (firstDispatchID.empty())
+    DispatchRecord createdOut[4];
+    int createdCount = 0;
+    string commitError;
+    if (!commitDispatchTransaction(
+            incidents, incidentCount,
+            organizations, organizationCount,
+            units, unitCount,
+            dispatches, dispatchCount,
+            incidents[incidentIndex].id,
+            allocations, requiredCount,
+            routeResults, requiredCount,
+            createdOut, createdCount, commitError))
     {
-        cout << "\nA unique dispatch ID could not be generated. No dispatch was committed.\n";
+        cout << "\n" << commitError << "\n";
         return false;
     }
 
-    int nextNumber = 1;
-    while (makeDispatchID(nextNumber) != firstDispatchID)
-        nextNumber++;
-
-    for (int i = 0; i < requiredCount; i++)
-    {
-        DispatchRecord &record = dispatches[dispatchCount + i];
-        record.dispatchID = makeDispatchID(nextNumber++);
-        while (true)
-        {
-            bool collision = false;
-            for (int j = 0; j < dispatchCount + i; j++)
-            {
-                if (dispatches[j].dispatchID == record.dispatchID)
-                {
-                    collision = true;
-                    break;
-                }
-            }
-            if (!collision)
-                break;
-            record.dispatchID = makeDispatchID(nextNumber++);
-        }
-
-        int unitIndex = unitIndices[i];
-        int orgIndex = organizationIndices[i];
-        const RouteOption &selectedRoute = selectedRoutes[i];
-        record.incidentID = incidents[incidentIndex].id;
-        record.unitID = units[unitIndex].id;
-        record.organizationID = organizations[orgIndex].id;
-        record.organizationName = organizations[orgIndex].name;
-        record.originLongitude = units[unitIndex].longitude;
-        record.originLatitude = units[unitIndex].latitude;
-        record.destinationLongitude = incidents[incidentIndex].longitude;
-        record.destinationLatitude = incidents[incidentIndex].latitude;
-        record.routeName = selectedRoute.name;
-        record.distanceKm = selectedRoute.distanceKm;
-        record.trafficLevel = selectedRoute.trafficLevel;
-        record.estimatedMinutes = selectedRoute.estimatedMinutes;
-        record.status = "Dispatched";
-    }
-
-    for (int i = 0; i < requiredCount; i++)
-        units[unitIndices[i]].status = "Dispatched";
-    incidents[incidentIndex].status = "Dispatched";
-    dispatchCount += requiredCount;
     return true;
 }
 

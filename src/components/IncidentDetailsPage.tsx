@@ -1,17 +1,14 @@
 import { useState } from 'react';
 import { ArrowLeft, Check, Copy, MapPin, Send } from 'lucide-react';
-import type {
-  DispatchRecord,
-  Incident,
-  IncidentStatus,
-  Organization,
-  ResponseUnit,
-} from '../types';
 import {
+  hasFiniteGeoCoords,
   VALID_INCIDENT_STATUSES,
-  getRequiredOrganizationIds,
-  isValidCoordinates,
-} from '../lib/dispatchEngine';
+  type DispatchRecord,
+  type Incident,
+  type IncidentStatus,
+  type Organization,
+  type ResponseUnit,
+} from '../types';
 import { TacticalMap } from './TacticalMap';
 import { IncidentStatusBadge, PriorityBadge } from './StatusBadge';
 
@@ -62,10 +59,10 @@ export function IncidentDetailsPage({
   }
 
   const incidentDispatches = dispatches.filter((d) => d.incidentID === incident.id);
-  const requiredOrgIds = getRequiredOrganizationIds(incident.type);
+  const requiredOrgIds = incident.requiredOrganizationIds ?? [];
   const requiredOrgs = organizations.filter((o) => requiredOrgIds.includes(o.id));
   const currentStageIndex = PROGRESSION_STAGES.indexOf(incident.status);
-  const hasValidCoords = isValidCoordinates(incident.longitude, incident.latitude);
+  const hasValidCoords = hasFiniteGeoCoords(incident.longitude, incident.latitude);
 
   async function handleCopyCoordinates() {
     if (!hasValidCoords || !incident) return;

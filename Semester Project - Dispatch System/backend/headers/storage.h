@@ -9,13 +9,15 @@
 void loadData(
     Incident incidents[], int &incidentCount,
     ResponseUnit units[], int &unitCount,
-    DispatchRecord dispatches[], int &dispatchCount
+    DispatchRecord dispatches[], int &dispatchCount,
+    bool quiet = false
 );
 
 bool saveData(
     const Incident incidents[], int incidentCount,
     const ResponseUnit units[], int unitCount,
-    const DispatchRecord dispatches[], int dispatchCount
+    const DispatchRecord dispatches[], int dispatchCount,
+    bool quiet = false
 );
 
 #endif

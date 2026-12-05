@@ -1,4 +1,5 @@
 import type {
+  DispatchAllocationInput,
   DispatchPlanResponse,
   DispatchRecord,
   Incident,
@@ -11,7 +12,6 @@ import type {
   RouteLegRequest,
   UnitStatus,
 } from '../types';
-import type { DispatchAllocationInput } from '../lib/dispatchEngine';
 
 export interface AppStateResponse {
   incidents: Incident[];
@@ -36,6 +36,22 @@ async function handleJson<T>(res: Response): Promise<T> {
 export async function fetchSystemState(): Promise<AppStateResponse> {
   const res = await fetch('/api/state');
   return handleJson<AppStateResponse>(res);
+}
+
+export async function searchIncidents(filters: {
+  q?: string;
+  priority?: string;
+  category?: string;
+  status?: string;
+}): Promise<{ incidents: Incident[]; totalCount: number }> {
+  const params = new URLSearchParams();
+  if (filters.q && filters.q.trim()) params.set('q', filters.q.trim());
+  if (filters.priority && filters.priority !== 'ALL') params.set('priority', filters.priority);
+  if (filters.category && filters.category !== 'ALL') params.set('category', filters.category);
+  if (filters.status && filters.status !== 'ALL') params.set('status', filters.status);
+  const qs = params.toString();
+  const res = await fetch(`/api/incidents/search${qs ? `?${qs}` : ''}`);
+  return handleJson<{ incidents: Incident[]; totalCount: number }>(res);
 }
 
 export async function createIncident(input: {

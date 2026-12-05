@@ -10,6 +10,45 @@ export type IncidentStatus =
 
 export type UnitStatus = 'Available' | 'Dispatched' | 'Responding' | 'Unavailable';
 
+export const VALID_INCIDENT_PRIORITIES: IncidentPriority[] = [
+  'Critical',
+  'High',
+  'Medium',
+  'Low',
+];
+
+export const VALID_INCIDENT_STATUSES: IncidentStatus[] = [
+  'Reported',
+  'Verified',
+  'Dispatched',
+  'Responding',
+  'Resolved',
+  'Cancelled',
+];
+
+export const VALID_UNIT_STATUSES: UnitStatus[] = [
+  'Available',
+  'Dispatched',
+  'Responding',
+  'Unavailable',
+];
+
+export interface DispatchAllocationInput {
+  organizationID: number;
+  unitID?: string;
+}
+
+export function hasFiniteGeoCoords(longitude: number, latitude: number): boolean {
+  return (
+    Number.isFinite(longitude) &&
+    Number.isFinite(latitude) &&
+    longitude >= -180 &&
+    longitude <= 180 &&
+    latitude >= -90 &&
+    latitude <= 90
+  );
+}
+
 export interface Incident {
   id: string;
   type: string;
@@ -19,6 +58,7 @@ export interface Incident {
   status: IncidentStatus;
   longitude: number;
   latitude: number;
+  requiredOrganizationIds?: number[];
 }
 
 export interface Organization {

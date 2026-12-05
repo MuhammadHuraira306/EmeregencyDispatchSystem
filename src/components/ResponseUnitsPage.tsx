@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
-import type { DispatchRecord, Organization, ResponseUnit, UnitStatus } from '../types';
-import { VALID_UNIT_STATUSES } from '../lib/dispatchEngine';
+import {
+  VALID_UNIT_STATUSES,
+  type DispatchRecord,
+  type Organization,
+  type ResponseUnit,
+  type UnitStatus,
+} from '../types';
 import { UnitStatusBadge } from './StatusBadge';
 
 interface ResponseUnitsPageProps {

@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, ExternalLink, Plus, Search, Send, X } from 'lucide-react';
-import type { DispatchRecord, Incident, IncidentPriority, IncidentStatus, ResponseUnit } from '../types';
 import {
+  hasFiniteGeoCoords as isValidCoordinates,
   VALID_INCIDENT_PRIORITIES,
   VALID_INCIDENT_STATUSES,
-  isValidCategory,
-  isValidCoordinates,
-} from '../lib/dispatchEngine';
+  type DispatchRecord,
+  type Incident,
+  type IncidentPriority,
+  type IncidentStatus,
+  type ResponseUnit,
+} from '../types';
+import { searchIncidents } from '../api/client';
 import { TacticalMap } from './TacticalMap';
 import { IncidentStatusBadge, PriorityBadge } from './StatusBadge';
 
@@ -67,21 +71,49 @@ export function IncidentManagementPage({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusUpdatePending, setStatusUpdatePending] = useState(false);
+  const [filteredIncidents, setFilteredIncidents] = useState<Incident[]>(incidents);
 
-  const filteredIncidents = incidents.filter((inc) => {
-    const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      inc.id.toLowerCase().includes(q) ||
-      inc.type.toLowerCase().includes(q) ||
-      inc.location.toLowerCase().includes(q) ||
-      inc.description.toLowerCase().includes(q);
-    const matchesPriority = priorityFilter === 'ALL' || inc.priority === priorityFilter;
-    const matchesStatus = statusFilter === 'ALL' || inc.status === statusFilter;
-    const matchesCategory =
-      categoryFilter === 'ALL' || inc.type.toLowerCase().includes(categoryFilter.toLowerCase());
-    return matchesSearch && matchesPriority && matchesStatus && matchesCategory;
-  });
+  const hasActiveFilter =
+    Boolean(searchQuery.trim()) ||
+    priorityFilter !== 'ALL' ||
+    categoryFilter !== 'ALL' ||
+    statusFilter !== 'ALL';
+
+  useEffect(() => {
+    if (!hasActiveFilter) {
+      setFilteredIncidents(incidents);
+    }
+  }, [hasActiveFilter, incidents]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(
+      () => {
+        searchIncidents({
+          q: searchQuery,
+          priority: priorityFilter,
+          category: categoryFilter,
+          status: statusFilter,
+        })
+          .then((res) => {
+            if (!cancelled) {
+              setFilteredIncidents(res.incidents);
+            }
+          })
+          .catch(() => {
+            if (!cancelled && !hasActiveFilter) {
+              setFilteredIncidents(incidents);
+            }
+          });
+      },
+      searchQuery.trim() ? 100 : 0
+    );
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, priorityFilter, categoryFilter, statusFilter, incidents, hasActiveFilter]);
 
   const selectedIncident =
     filteredIncidents.find((i) => i.id === selectedIncidentId) ??
@@ -114,10 +146,8 @@ export function IncidentManagementPage({
     e.preventDefault();
     setFormError(null);
 
-    if (!isValidCategory(formType)) {
-      setFormError(
-        'Invalid incident category. Include Fire, Medical, Accident, Collapse, Rescue, Flood, or Other.'
-      );
+    if (!formType.trim()) {
+      setFormError('Incident category is required.');
       return;
     }
     if (!formLocation.trim()) {
@@ -130,8 +160,8 @@ export function IncidentManagementPage({
     }
     const lon = Number.parseFloat(formLon);
     const lat = Number.parseFloat(formLat);
-    if (!isValidCoordinates(lon, lat)) {
-      setFormError('Coordinates must be valid numbers: Longitude -180..180, Latitude -90..90.');
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+      setFormError('Coordinates must be valid numbers.');
       return;
     }
 

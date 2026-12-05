@@ -3,6 +3,8 @@
 #include <limits>
 #include <iomanip>
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <sstream>
 #include "../headers/incidents.h"
 
@@ -10,6 +12,25 @@ using namespace std;
 
 namespace
 {
+    string trimCopy(const string &input)
+    {
+        size_t first = 0;
+        while (first < input.size() && isspace((unsigned char)input[first]))
+            first++;
+        size_t last = input.size();
+        while (last > first && isspace((unsigned char)input[last - 1]))
+            last--;
+        return input.substr(first, last - first);
+    }
+
+    string toLowerCopy(const string &input)
+    {
+        string out = input;
+        transform(out.begin(), out.end(), out.begin(),
+                  [](unsigned char ch) { return (char)tolower(ch); });
+        return out;
+    }
+
     int readOption(const string &message, int minimum, int maximum)
     {
         int choice;
@@ -52,22 +73,6 @@ namespace
         }
     }
 
-    bool validCategory(const string &value)
-    {
-        string category = value;
-        transform(category.begin(), category.end(), category.begin(),
-                  [](unsigned char ch) { return (char)tolower(ch); });
-        return category.find("fire") != string::npos ||
-               category.find("medical") != string::npos ||
-               category.find("accident") != string::npos ||
-               category.find("crash") != string::npos ||
-               category.find("collision") != string::npos ||
-               category.find("collapse") != string::npos ||
-               category.find("rescue") != string::npos ||
-               category.find("flood") != string::npos ||
-               category.find("other") != string::npos;
-    }
-
     double readCoordinate(const string &message, double minimum, double maximum)
     {
         double value;
@@ -77,7 +82,7 @@ namespace
             if (cin >> value)
             {
                 cin.ignore(numeric_limits<streamsize>::max(), '\n');
-                if (value >= minimum && value <= maximum)
+                if (isfinite(value) && value >= minimum && value <= maximum)
                     return value;
             }
             else
@@ -89,6 +94,205 @@ namespace
                  << " to " << maximum << ".\n";
         }
     }
+}
+
+bool isValidIncidentCategory(const string &value)
+{
+    string category = toLowerCopy(trimCopy(value));
+    if (category.empty())
+        return false;
+
+    return category.find("fire") != string::npos ||
+           category.find("medical") != string::npos ||
+           category.find("accident") != string::npos ||
+           category.find("crash") != string::npos ||
+           category.find("collision") != string::npos ||
+           category.find("collapse") != string::npos ||
+           category.find("rescue") != string::npos ||
+           category.find("flood") != string::npos ||
+           category.find("other") != string::npos;
+}
+
+bool isValidIncidentPriority(const string &priority)
+{
+    return priority == "Critical" ||
+           priority == "High" ||
+           priority == "Medium" ||
+           priority == "Low";
+}
+
+bool isValidIncidentStatus(const string &status)
+{
+    return status == "Reported" ||
+           status == "Verified" ||
+           status == "Dispatched" ||
+           status == "Responding" ||
+           status == "Resolved" ||
+           status == "Cancelled";
+}
+
+bool isValidGeoCoordinates(double longitude, double latitude)
+{
+    return isfinite(longitude) && isfinite(latitude) &&
+           longitude >= -180.0 && longitude <= 180.0 &&
+           latitude >= -90.0 && latitude <= 90.0;
+}
+
+string generateNextIncidentID(const Incident incidents[], int count)
+{
+    int highestNumber = 0;
+    for (int i = 0; i < count; i++)
+    {
+        if (incidents[i].id.compare(0, 4, "INC-") == 0)
+        {
+            int number = 0;
+            istringstream parser(incidents[i].id.substr(4));
+            if (parser >> number && number > highestNumber)
+                highestNumber = number;
+        }
+    }
+
+    int number = highestNumber + 1;
+    string id = "INC-";
+    if (number < 100) id += "0";
+    if (number < 10) id += "0";
+    id += to_string(number);
+    return id;
+}
+
+bool registerIncidentRecord(
+    Incident incidents[], int &count,
+    const string &type,
+    const string &location,
+    const string &description,
+    const string &priority,
+    double longitude,
+    double latitude,
+    Incident &createdOut,
+    string &errorOut)
+{
+    if (count < 0 || count >= MAX_INCIDENTS)
+    {
+        errorOut = "Incident storage limit reached.";
+        return false;
+    }
+
+    string trimmedType = trimCopy(type);
+    string trimmedLocation = trimCopy(location);
+    string trimmedDesc = trimCopy(description);
+    string trimmedPriority = trimCopy(priority);
+
+    if (!isValidIncidentCategory(trimmedType))
+    {
+        errorOut = "Invalid incident category. Use Fire, Medical, Accident, Collapse, Rescue, Flood, or Other.";
+        return false;
+    }
+    if (trimmedLocation.empty())
+    {
+        errorOut = "Incident location is required.";
+        return false;
+    }
+    if (trimmedDesc.empty())
+    {
+        errorOut = "Incident description is required.";
+        return false;
+    }
+    if (!isValidIncidentPriority(trimmedPriority))
+    {
+        errorOut = "Priority must be Critical, High, Medium, or Low.";
+        return false;
+    }
+    if (!isValidGeoCoordinates(longitude, latitude))
+    {
+        errorOut = "Invalid coordinates. Longitude must be -180..180 and latitude -90..90.";
+        return false;
+    }
+
+    Incident created;
+    created.id = generateNextIncidentID(incidents, count);
+    created.type = trimmedType;
+    created.location = trimmedLocation;
+    created.description = trimmedDesc;
+    created.priority = trimmedPriority;
+    created.status = "Reported";
+    created.longitude = longitude;
+    created.latitude = latitude;
+
+    incidents[count] = created;
+    count++;
+    createdOut = created;
+    errorOut.clear();
+    return true;
+}
+
+bool setIncidentStatusRecord(
+    Incident incidents[], int count,
+    const string &incidentID,
+    const string &newStatus,
+    Incident &updatedOut,
+    string &errorOut)
+{
+    string trimmedStatus = trimCopy(newStatus);
+    if (!isValidIncidentStatus(trimmedStatus))
+    {
+        errorOut = "Invalid incident status.";
+        return false;
+    }
+
+    int idx = findIncidentByID(incidents, count, trimCopy(incidentID));
+    if (idx == -1)
+    {
+        errorOut = "Incident not found.";
+        return false;
+    }
+
+    incidents[idx].status = trimmedStatus;
+    updatedOut = incidents[idx];
+    errorOut.clear();
+    return true;
+}
+
+int searchIncidentsMatching(
+    const Incident incidents[], int count,
+    const string &query,
+    const string &priorityFilter,
+    const string &categoryFilter,
+    const string &statusFilter,
+    int matchedIndices[],
+    int maxMatches)
+{
+    string q = toLowerCopy(trimCopy(query));
+    string pFilter = trimCopy(priorityFilter);
+    string cFilter = toLowerCopy(trimCopy(categoryFilter));
+    string sFilter = trimCopy(statusFilter);
+
+    int matchedCount = 0;
+    for (int i = 0; i < count && matchedCount < maxMatches; i++)
+    {
+        const Incident &inc = incidents[i];
+
+        if (!pFilter.empty() && pFilter != "ALL" && inc.priority != pFilter)
+            continue;
+        if (!sFilter.empty() && sFilter != "ALL" && inc.status != sFilter)
+            continue;
+        if (!cFilter.empty() && cFilter != "all" &&
+            toLowerCopy(inc.type).find(cFilter) == string::npos)
+            continue;
+
+        if (!q.empty())
+        {
+            bool match =
+                toLowerCopy(inc.id).find(q) != string::npos ||
+                toLowerCopy(inc.type).find(q) != string::npos ||
+                toLowerCopy(inc.location).find(q) != string::npos ||
+                toLowerCopy(inc.description).find(q) != string::npos;
+            if (!match)
+                continue;
+        }
+
+        matchedIndices[matchedCount++] = i;
+    }
+    return matchedCount;
 }
 
 int findIncidentByID(const Incident incidents[], int count, const string &searchID)
@@ -112,59 +316,45 @@ void addIncident(Incident incidents[], int &count)
 
     cout << "\n========== REGISTER INCIDENT ==========\n";
 
-    int highestNumber = 0;
-    for (int i = 0; i < count; i++)
-    {
-        if (incidents[i].id.compare(0, 4, "INC-") == 0)
-        {
-            int number = 0;
-            istringstream parser(incidents[i].id.substr(4));
-            if (parser >> number && number > highestNumber)
-                highestNumber = number;
-        }
-    }
-
-    int number = highestNumber + 1;
-    string id = "INC-";
-
-    if (number < 100) id += "0";
-    if (number < 10) id += "0";
-    id += to_string(number);
-
-    incidents[count].id = id;
+    string type;
     while (true)
     {
-        incidents[count].type = readText("Enter incident type (Fire/Medical/Accident/Collapse/Rescue/Other): ");
-        if (validCategory(incidents[count].type))
+        type = readText("Enter incident type (Fire/Medical/Accident/Collapse/Rescue/Other): ");
+        if (isValidIncidentCategory(type))
             break;
         cout << "Invalid incident category. Use a category such as Fire, Medical, Accident, Collapse, Rescue, or Other.\n";
     }
-    incidents[count].location = readText("Enter incident location: ");
-    incidents[count].description = readText("Enter incident description: ");
+    string location = readText("Enter incident location: ");
+    string description = readText("Enter incident description: ");
 
     cout << "\nEnter incident coordinates (0 0 is only valid if it is genuinely at that coordinate).\n";
-    incidents[count].longitude = readCoordinate("Longitude (-180 to 180): ", -180.0, 180.0);
-    incidents[count].latitude = readCoordinate("Latitude (-90 to 90): ", -90.0, 90.0);
+    double longitude = readCoordinate("Longitude (-180 to 180): ", -180.0, 180.0);
+    double latitude = readCoordinate("Latitude (-90 to 90): ", -90.0, 90.0);
 
     cout << "\nSelect priority:\n";
     cout << "1. Critical\n2. High\n3. Medium\n4. Low\n";
 
     int priorityChoice = readOption("Enter choice: ", 1, 4);
-
+    string priority = "Medium";
     switch (priorityChoice)
     {
-        case 1: incidents[count].priority = "Critical"; break;
-        case 2: incidents[count].priority = "High"; break;
-        case 3: incidents[count].priority = "Medium"; break;
-        case 4: incidents[count].priority = "Low"; break;
+        case 1: priority = "Critical"; break;
+        case 2: priority = "High"; break;
+        case 3: priority = "Medium"; break;
+        case 4: priority = "Low"; break;
     }
 
-    incidents[count].status = "Reported";
+    Incident created;
+    string err;
+    if (!registerIncidentRecord(incidents, count, type, location, description,
+                                priority, longitude, latitude, created, err))
+    {
+        cout << "\n" << err << "\n";
+        return;
+    }
 
     cout << "\nIncident registered successfully.\n";
-    cout << "Incident ID: " << incidents[count].id << "\n";
-
-    count++;
+    cout << "Incident ID: " << created.id << "\n";
 }
 
 void displayIncidents(const Incident incidents[], int count)
@@ -240,16 +430,21 @@ void updateIncidentStatus(Incident incidents[], int count)
     cout << "1. Reported\n2. Verified\n3. Dispatched\n4. Responding\n5. Resolved\n6. Cancelled\n";
 
     int choice = readOption("Enter choice: ", 1, 6);
-
+    string status = incidents[found].status;
     switch (choice)
     {
-        case 1: incidents[found].status = "Reported"; break;
-        case 2: incidents[found].status = "Verified"; break;
-        case 3: incidents[found].status = "Dispatched"; break;
-        case 4: incidents[found].status = "Responding"; break;
-        case 5: incidents[found].status = "Resolved"; break;
-        case 6: incidents[found].status = "Cancelled"; break;
+        case 1: status = "Reported"; break;
+        case 2: status = "Verified"; break;
+        case 3: status = "Dispatched"; break;
+        case 4: status = "Responding"; break;
+        case 5: status = "Resolved"; break;
+        case 6: status = "Cancelled"; break;
     }
 
-    cout << "\nIncident status updated successfully.\n";
+    Incident updated;
+    string err;
+    if (setIncidentStatusRecord(incidents, count, searchID, status, updated, err))
+        cout << "\nIncident status updated successfully.\n";
+    else
+        cout << "\n" << err << "\n";
 }

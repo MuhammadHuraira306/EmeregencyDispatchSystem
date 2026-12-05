@@ -2,10 +2,17 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <cstdio>
+#include <cerrno>
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include "../headers/storage.h"
 
 using namespace std;
@@ -14,6 +21,7 @@ namespace
 {
     int getFileState(const string &path)
     {
+#ifdef _WIN32
         DWORD attributes = GetFileAttributesA(path.c_str());
         if (attributes != INVALID_FILE_ATTRIBUTES)
             return 1;
@@ -22,15 +30,39 @@ namespace
         if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
             return 0;
         return -1;
+#else
+        struct stat st;
+        if (stat(path.c_str(), &st) == 0)
+            return 1;
+        if (errno == ENOENT || errno == ENOTDIR)
+            return 0;
+        return -1;
+#endif
     }
 
     bool deleteFileIfPresent(const string &path)
     {
+#ifdef _WIN32
         if (DeleteFileA(path.c_str()))
             return true;
 
         DWORD error = GetLastError();
         return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+#else
+        if (unlink(path.c_str()) == 0)
+            return true;
+        return errno == ENOENT;
+#endif
+    }
+
+    bool moveReplaceFile(const string &src, const string &dst)
+    {
+#ifdef _WIN32
+        return MoveFileExA(src.c_str(), dst.c_str(),
+                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+        return std::rename(src.c_str(), dst.c_str()) == 0;
+#endif
     }
 
     bool cleanupTemporaryFiles(const string paths[], int count)
@@ -114,9 +146,7 @@ namespace
         bool restored = true;
         for (int i = count - 1; i >= 0; i--)
         {
-            if (hadOriginal[i] &&
-                !MoveFileExA(backupPaths[i].c_str(), targetPaths[i].c_str(),
-                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            if (hadOriginal[i] && !moveReplaceFile(backupPaths[i], targetPaths[i]))
                 restored = false;
         }
         return restored;
@@ -126,12 +156,12 @@ namespace
 void loadData(
     Incident incidents[], int &incidentCount,
     ResponseUnit units[], int &unitCount,
-    DispatchRecord dispatches[], int &dispatchCount)
+    DispatchRecord dispatches[], int &dispatchCount,
+    bool quiet)
 {
-    // Load incidents saved during an earlier run.
     ifstream incidentFile("data/incidents.txt");
     incidentCount = 0;
-    if (!incidentFile.is_open())
+    if (!incidentFile.is_open() && !quiet)
         cout << "\nWarning: Could not open data/incidents.txt for loading.\n";
 
     string incidentLine;
@@ -162,13 +192,12 @@ void loadData(
             incidentCount++;
         }
     }
-    if (incidentFile.bad())
+    if (incidentFile.bad() && !quiet)
         cout << "\nWarning: An error occurred while reading data/incidents.txt.\n";
 
-    // Keep the predefined units, but restore their latest saved statuses.
     ifstream unitFile("data/units.txt");
     int savedUnitCount = 0;
-    if (!unitFile.is_open())
+    if (!unitFile.is_open() && !quiet)
         cout << "\nWarning: Could not open data/units.txt for loading.\n";
 
     string unitLine;
@@ -218,13 +247,12 @@ void loadData(
 
         savedUnitCount++;
     }
-    if (unitFile.bad())
+    if (unitFile.bad() && !quiet)
         cout << "\nWarning: An error occurred while reading data/units.txt.\n";
 
-    // Load dispatch history.
     ifstream dispatchFile("data/dispatches.txt");
     dispatchCount = 0;
-    if (!dispatchFile.is_open())
+    if (!dispatchFile.is_open() && !quiet)
         cout << "\nWarning: Could not open data/dispatches.txt for loading.\n";
 
     string dispatchLine;
@@ -264,24 +292,29 @@ void loadData(
             dispatchCount++;
         }
     }
-    if (dispatchFile.bad())
+    if (dispatchFile.bad() && !quiet)
         cout << "\nWarning: An error occurred while reading data/dispatches.txt.\n";
 
-    cout << "\nSaved data loaded. Incidents: " << incidentCount
-         << ", units: " << unitCount
-         << ", dispatch records: " << dispatchCount << "\n";
+    if (!quiet)
+    {
+        cout << "\nSaved data loaded. Incidents: " << incidentCount
+             << ", units: " << unitCount
+             << ", dispatch records: " << dispatchCount << "\n";
+    }
 }
 
 bool saveData(
     const Incident incidents[], int incidentCount,
     const ResponseUnit units[], int unitCount,
-    const DispatchRecord dispatches[], int dispatchCount)
+    const DispatchRecord dispatches[], int dispatchCount,
+    bool quiet)
 {
     if (incidentCount < 0 || incidentCount > MAX_INCIDENTS ||
         unitCount < 0 || unitCount > MAX_UNITS ||
         dispatchCount < 0 || dispatchCount > MAX_DISPATCH_RECORDS)
     {
-        cout << "\nWarning: Data counts are invalid; nothing was saved.\n";
+        if (!quiet)
+            cout << "\nWarning: Data counts are invalid; nothing was saved.\n";
         return false;
     }
 
@@ -300,14 +333,16 @@ bool saveData(
     {
         if (!deleteFileIfPresent(temporary[i]))
         {
-            cout << "\nWarning: Could not clear temporary file " << temporary[i]
-                 << "; nothing was saved.\n";
+            if (!quiet)
+                cout << "\nWarning: Could not clear temporary file " << temporary[i]
+                     << "; nothing was saved.\n";
             return false;
         }
         if (getFileState(backups[i]) != 0)
         {
-            cout << "\nWarning: Backup file " << backups[i]
-                 << " already exists or could not be checked. Nothing was saved.\n";
+            if (!quiet)
+                cout << "\nWarning: Backup file " << backups[i]
+                     << " already exists or could not be checked. Nothing was saved.\n";
             return false;
         }
     }
@@ -316,9 +351,12 @@ bool saveData(
                         dispatches, dispatchCount))
     {
         bool cleaned = cleanupTemporaryFiles(temporary, 3);
-        cout << "\nWarning: Could not write all temporary data files. Existing data was not replaced.\n";
-        if (!cleaned)
-            cout << "Warning: One or more temporary files could not be removed.\n";
+        if (!quiet)
+        {
+            cout << "\nWarning: Could not write all temporary data files. Existing data was not replaced.\n";
+            if (!cleaned)
+                cout << "Warning: One or more temporary files could not be removed.\n";
+        }
         return false;
     }
 
@@ -329,27 +367,32 @@ bool saveData(
         {
             bool restored = restoreBackups(backups, targets, hadOriginal, i);
             bool cleaned = cleanupTemporaryFiles(temporary, 3);
-            cout << "\nWarning: Could not check " << targets[i]
-                 << ". " << (restored ? "Existing data was restored."
-                                        : "Rollback was incomplete; inspect the .bak files.")
-                 << "\n";
-            if (!cleaned)
-                cout << "Warning: One or more temporary files could not be removed.\n";
+            if (!quiet)
+            {
+                cout << "\nWarning: Could not check " << targets[i]
+                     << ". " << (restored ? "Existing data was restored."
+                                            : "Rollback was incomplete; inspect the .bak files.")
+                     << "\n";
+                if (!cleaned)
+                    cout << "Warning: One or more temporary files could not be removed.\n";
+            }
             return false;
         }
         hadOriginal[i] = state == 1;
 
-        if (hadOriginal[i] &&
-            !MoveFileExA(targets[i].c_str(), backups[i].c_str(), MOVEFILE_WRITE_THROUGH))
+        if (hadOriginal[i] && !moveReplaceFile(targets[i], backups[i]))
         {
             bool restored = restoreBackups(backups, targets, hadOriginal, i);
             bool cleaned = cleanupTemporaryFiles(temporary, 3);
-            cout << "\nWarning: Could not prepare " << targets[i]
-                 << " for replacement. Existing data "
-                 << (restored ? "was restored." : "could not be fully restored; check the .bak files.")
-                 << "\n";
-            if (!cleaned)
-                cout << "Warning: One or more temporary files could not be removed.\n";
+            if (!quiet)
+            {
+                cout << "\nWarning: Could not prepare " << targets[i]
+                     << " for replacement. Existing data "
+                     << (restored ? "was restored." : "could not be fully restored; check the .bak files.")
+                     << "\n";
+                if (!cleaned)
+                    cout << "Warning: One or more temporary files could not be removed.\n";
+            }
             return false;
         }
     }
@@ -357,7 +400,7 @@ bool saveData(
     int installedCount = 0;
     for (int i = 0; i < 3; i++)
     {
-        if (!MoveFileExA(temporary[i].c_str(), targets[i].c_str(), MOVEFILE_WRITE_THROUGH))
+        if (!moveReplaceFile(temporary[i], targets[i]))
         {
             bool rollbackOk = true;
             for (int j = 0; j < installedCount; j++)
@@ -368,12 +411,15 @@ bool saveData(
             if (!restoreBackups(backups, targets, hadOriginal, 3))
                 rollbackOk = false;
             bool cleaned = cleanupTemporaryFiles(temporary, 3);
-            cout << "\nWarning: Could not replace " << targets[i]
-                 << ". " << (rollbackOk ? "Previous data was restored."
-                                         : "Rollback was incomplete; inspect the .bak files.")
-                 << "\n";
-            if (!cleaned)
-                cout << "Warning: One or more temporary files could not be removed.\n";
+            if (!quiet)
+            {
+                cout << "\nWarning: Could not replace " << targets[i]
+                     << ". " << (rollbackOk ? "Previous data was restored."
+                                             : "Rollback was incomplete; inspect the .bak files.")
+                     << "\n";
+                if (!cleaned)
+                    cout << "Warning: One or more temporary files could not be removed.\n";
+            }
             return false;
         }
         installedCount++;
@@ -385,7 +431,7 @@ bool saveData(
         if (hadOriginal[i] && !deleteFileIfPresent(backups[i]))
             backupsRemoved = false;
     }
-    if (!backupsRemoved)
+    if (!backupsRemoved && !quiet)
         cout << "\nWarning: Data was saved, but one or more backup files could not be removed.\n";
 
     return true;

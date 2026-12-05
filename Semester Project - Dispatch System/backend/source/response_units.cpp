@@ -32,6 +32,50 @@ namespace
     }
 }
 
+bool isValidUnitStatus(const string &status)
+{
+    return status == "Available" ||
+           status == "Dispatched" ||
+           status == "Responding" ||
+           status == "Unavailable";
+}
+
+int findUnitByID(const ResponseUnit units[], int count, const string &unitID)
+{
+    for (int i = 0; i < count; i++)
+    {
+        if (units[i].id == unitID)
+            return i;
+    }
+    return -1;
+}
+
+bool setUnitStatusRecord(
+    ResponseUnit units[], int count,
+    const string &unitID,
+    const string &newStatus,
+    ResponseUnit &updatedOut,
+    string &errorOut)
+{
+    if (!isValidUnitStatus(newStatus))
+    {
+        errorOut = "Invalid unit status.";
+        return false;
+    }
+
+    int idx = findUnitByID(units, count, unitID);
+    if (idx == -1)
+    {
+        errorOut = "Response unit not found.";
+        return false;
+    }
+
+    units[idx].status = newStatus;
+    updatedOut = units[idx];
+    errorOut.clear();
+    return true;
+}
+
 void initializeUnits(ResponseUnit units[], int &count)
 {
     // Demonstration locations around Islamabad. These are not live GPS positions.
@@ -95,17 +139,7 @@ void updateUnitStatus(ResponseUnit units[], int count)
     cout << "\nEnter unit ID: ";
     getline(cin, searchID);
 
-    int found = -1;
-
-    for (int i = 0; i < count; i++)
-    {
-        if (units[i].id == searchID)
-        {
-            found = i;
-            break;
-        }
-    }
-
+    int found = findUnitByID(units, count, searchID);
     if (found == -1)
     {
         cout << "\nUnit not found.\n";
@@ -116,14 +150,19 @@ void updateUnitStatus(ResponseUnit units[], int count)
     cout << "\n1. Available\n2. Dispatched\n3. Responding\n4. Unavailable\n";
 
     int choice = readStatusChoice();
-
+    string status = units[found].status;
     switch (choice)
     {
-        case 1: units[found].status = "Available"; break;
-        case 2: units[found].status = "Dispatched"; break;
-        case 3: units[found].status = "Responding"; break;
-        case 4: units[found].status = "Unavailable"; break;
+        case 1: status = "Available"; break;
+        case 2: status = "Dispatched"; break;
+        case 3: status = "Responding"; break;
+        case 4: status = "Unavailable"; break;
     }
 
-    cout << "\nUnit status updated successfully.\n";
+    ResponseUnit updated;
+    string err;
+    if (setUnitStatusRecord(units, count, searchID, status, updated, err))
+        cout << "\nUnit status updated successfully.\n";
+    else
+        cout << "\n" << err << "\n";
 }

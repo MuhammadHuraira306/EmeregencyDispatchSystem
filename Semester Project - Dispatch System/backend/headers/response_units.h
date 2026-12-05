@@ -21,4 +21,15 @@ void displayUnits(const ResponseUnit units[], int count);
 void updateUnitStatus(ResponseUnit units[], int count);
 int findAvailableUnitIndex(const ResponseUnit units[], int count, int organizationID);
 
+// Non-interactive authoritative unit operations
+bool isValidUnitStatus(const string &status);
+int findUnitByID(const ResponseUnit units[], int count, const string &unitID);
+bool setUnitStatusRecord(
+    ResponseUnit units[], int count,
+    const string &unitID,
+    const string &newStatus,
+    ResponseUnit &updatedOut,
+    string &errorOut
+);
+
 #endif
